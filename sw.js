@@ -1,6 +1,6 @@
 /* HomeShift HK service worker — caches the app shell only.
    Never caches provider API calls or user photos. */
-var CACHE = 'homeshift-v1.0.0';
+var CACHE = 'homeshift-v1.1.0';
 var SHELL = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/adapters.js',
   'js/i18n.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon.svg',
   'assets/demo-room-before.svg', 'assets/demo-room-after.svg'];

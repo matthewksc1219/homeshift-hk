@@ -25,7 +25,7 @@
 
   var PROVIDERS = {
     gemini: {
-      id: 'gemini', direct: true, needsKey: true,
+      id: 'gemini', maskSupport: 'prompt-only', direct: true, needsKey: true,
       defaultModel: 'gemini-nano-banana-2.1',
       models: ['gemini-nano-banana-2.1', 'gemini-nano-banana-3', 'gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'],
       keyUrl: 'https://aistudio.google.com/apikey',
@@ -33,7 +33,7 @@
       pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing'
     },
     openai: {
-      id: 'openai', direct: true, needsKey: true,
+      id: 'openai', maskSupport: 'native', direct: true, needsKey: true,
       defaultModel: 'gpt-image-1.5',
       models: ['gpt-image-1.5', 'gpt-image-1-mini', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare', 'chatgpt-image-latest'],
       keyUrl: 'https://platform.openai.com/api-keys',
@@ -41,7 +41,7 @@
       pricingUrl: 'https://platform.openai.com/docs/pricing'
     },
     openrouter: {
-      id: 'openrouter', direct: true, needsKey: true,
+      id: 'openrouter', maskSupport: 'prompt-only', direct: true, needsKey: true,
       defaultModel: 'google/gemini-2.5-flash-image',
       models: ['google/gemini-2.5-flash-image', 'google/gemini-3.1-flash-image-preview', 'google/gemini-3-pro-image-preview', 'openai/gpt-5-image-mini', 'openai/gpt-5-image'],
       keyUrl: 'https://openrouter.ai/keys',
@@ -49,7 +49,7 @@
       pricingUrl: 'https://openrouter.ai/models'
     },
     cloudflare: {
-      id: 'cloudflare', direct: false, experimental: true, needsKey: true, needsAccount: true,
+      id: 'cloudflare', maskSupport: 'prompt-only', direct: false, experimental: true, needsKey: true, needsAccount: true,
       defaultModel: '@cf/black-forest-labs/flux-2-klein-4b',
       models: ['@cf/black-forest-labs/flux-2-klein-4b', '@cf/black-forest-labs/flux-2-klein-9b', '@cf/black-forest-labs/flux-2-dev'],
       keyUrl: 'https://dash.cloudflare.com/',
@@ -57,14 +57,14 @@
       pricingUrl: 'https://developers.cloudflare.com/workers-ai/platform/pricing/'
     },
     comfyui: {
-      id: 'comfyui', direct: true, local: true, needsKey: false, needsEndpoint: true,
+      id: 'comfyui', maskSupport: 'prompt-only', direct: true, local: true, needsKey: false, needsEndpoint: true,
       defaultModel: '', models: [],
       keyUrl: 'https://docs.comfy.org/',
       docsUrl: 'https://docs.comfy.org/',
       pricingUrl: ''
     },
     proxy: {
-      id: 'proxy', direct: false, needsKey: true, needsEndpoint: true,
+      id: 'proxy', maskSupport: 'proxy', direct: false, needsKey: true, needsEndpoint: true,
       defaultModel: '', models: [],
       keyUrl: 'https://fal.ai/dashboard/keys',
       docsUrl: 'https://docs.fal.ai/',
@@ -108,6 +108,9 @@
     form.append('model', slot.model || PROVIDERS.openai.defaultModel);
     form.append('prompt', req.prompt);
     form.append('image', dataUrlToBlob(req.imageDataUrl), 'room.png');
+    /* OpenAI mask convention: transparent pixels mark the edit area,
+       opaque pixels are preserved. Caller supplies a same-size PNG. */
+    if (req.maskDataUrl) form.append('mask', dataUrlToBlob(req.maskDataUrl), 'mask.png');
     form.append('n', String(Math.min(4, Math.max(1, req.count || 1))));
     if (req.size) form.append('size', req.size);
     if (req.quality) form.append('quality', req.quality);
@@ -162,6 +165,7 @@
           model: slot.model || '',
           prompt: req.prompt,
           image_data_url: req.imageDataUrl,
+          mask_data_url: req.maskDataUrl || null,
           count: req.count || 1,
           seed: typeof req.seed === 'number' ? req.seed : null,
           aspect: req.aspect || null

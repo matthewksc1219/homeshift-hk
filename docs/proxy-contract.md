@@ -17,6 +17,7 @@ Request body：
   "model": "fal-ai/flux-kontext/dev",
   "prompt": "Redesign this room...",
   "image_data_url": "data:image/jpeg;base64,...",
+  "mask_data_url": null,
   "count": 1,
   "seed": null,
   "aspect": null
@@ -28,6 +29,11 @@ Response（200）：
 { "images": ["data:image/png;base64,..."] }
 ```
 亦接受 `{ "image": "data:..." }` 或 OpenAI 式 `{ "data": [{ "b64_json": "..." }] }`。
+
+`mask_data_url`（v1.1 新增）：用戶塗咗局部遮罩先有值，否則 `null`。格式同 OpenAI mask 約定：
+PNG、尺寸同原圖相同、**透明位置＝要編輯區域、不透明位置＝保留**。Proxy 應將遮罩轉交支援
+mask／inpainting 嘅供應商；如供應商唔支援，proxy 應忽略並喺自己文件講明，唔好假裝已用遮罩。
+遮罩同相片一樣屬用戶私人內容，唔好入 log。
 
 錯誤：回非 200 狀態碼＋JSON `{"error":{"message":"..."}}`，本程式會按狀態碼翻譯成人話。
 `GET <proxy URL>` 用作測試連線，回 200 即通。
@@ -53,7 +59,7 @@ export default {
     const res = await fetch('https://fal.run/' + body.model, {
       method: 'POST',
       headers: { Authorization: 'Key ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: body.prompt, image_url: body.image_data_url, seed: body.seed })
+      body: JSON.stringify({ prompt: body.prompt, image_url: body.image_data_url, mask_url: body.mask_data_url || undefined, seed: body.seed })
     });
     const data = await res.json();
     if (!res.ok) return Response.json({ error: { message: JSON.stringify(data) } }, { status: res.status, headers: cors });

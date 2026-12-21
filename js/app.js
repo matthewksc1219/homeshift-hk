@@ -4,7 +4,7 @@
   var Core = window.HSCore, Ad = window.HSAdapters, I18N = window.HSI18N;
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
 
   var state = {
     lang: localStorage.getItem('hs-lang') || 'zh-Hant',
@@ -17,6 +17,14 @@
     answers: { housing: 'private', room: 'living', area: '', tenure: 'own', budget: '',
       occupants: [], needs: [], style: 'muji', keep: '', remove: '', colours: '', notes: '' },
     promptEdited: false,
+    plan: Core.defaultPlan('studio'),
+    selectedItemId: null,
+    photoMode: 'pin',
+    maskTool: 'brush',
+    maskHas: false,
+    maskDataUrl: '',
+    maskUndo: [],
+    maskRedo: [],
     results: [],
     slots: loadSlots(),
     usage: JSON.parse(localStorage.getItem('hs-usage') || '{}'),
@@ -79,7 +87,8 @@
     $$('[data-i18n-alt]').forEach(function (el) { el.alt = t(el.getAttribute('data-i18n-alt')); });
     $('#langSelect').value = state.lang;
     renderQuestionnaire(); renderRefineChips(); renderSlots(); renderActiveSlots();
-    renderResults(); renderProjects(); refreshPromptAndBrief(false); renderUsage();
+    renderResults(); renderProjects(); renderPlanAll(); renderMaskStatus();
+    refreshPromptAndBrief(false); renderUsage();
   }
   function applyMode() {
     document.body.classList.toggle('mode-advanced', state.mode === 'advanced');
@@ -121,12 +130,12 @@
   });
 
   /* ---------- photo handling (all local) ---------- */
-  function setPhoto(dataUrl, isOriginal) {
+  function setPhoto(dataUrl, isOriginal, keepMask) {
     if (isOriginal) state.original = dataUrl;
     state.photo = dataUrl; state.baseImage = dataUrl; state.baseResultId = null;
     $('#photoImg').src = dataUrl;
     $('#photoArea').hidden = false; $('#noPhotoHint').hidden = true;
-    renderPins(); extractPalette();
+    renderPins(); extractPalette(); initMaskForPhoto(!!keepMask);
   }
   function loadImageFile(file) {
     if (!file || !/^image\//.test(file.type)) { toast(t('err_fileType')); return; }
@@ -169,10 +178,10 @@
     });
   });
 
-  function transformPhoto(fn) {
+  function transformPhoto(fn, keepMask) {
     if (!state.photo) return;
     var img = new Image();
-    img.onload = function () { setPhoto(fn(img), false); };
+    img.onload = function () { setPhoto(fn(img), false, keepMask); };
     img.src = state.photo;
   }
   $('#rotateBtn').addEventListener('click', function () {
@@ -203,12 +212,13 @@
       ctx.filter = 'brightness(' + b + '%) contrast(' + ct + '%) saturate(' + s + '%)';
       ctx.drawImage(img, 0, 0);
       return c.toDataURL('image/jpeg', 0.9);
-    });
+    }, true);
   });
   $('#resetPhotoBtn').addEventListener('click', function () { if (state.original) setPhoto(state.original, false); });
 
   /* pins */
   $('#photoImg').addEventListener('click', function (e) {
+    if (state.photoMode !== 'pin') return;
     var rect = e.target.getBoundingClientRect();
     var x = +(((e.clientX - rect.left) / rect.width) * 100).toFixed(1);
     var y = +(((e.clientY - rect.top) / rect.height) * 100).toFixed(1);
@@ -258,6 +268,585 @@
     };
     img.src = state.photo;
   }
+
+
+  /* ---------- mask editing (local canvas) ---------- */
+  var maskCanvas = $('#maskCanvas');
+  var maskCtx = maskCanvas.getContext('2d');
+  var maskDrawing = false, maskLast = null;
+  function setPhotoMode(mode) {
+    state.photoMode = mode;
+    document.body.classList.toggle('mask-mode', mode === 'mask');
+    $('#pinModeBtn').setAttribute('aria-pressed', mode === 'pin');
+    $('#maskModeBtn').setAttribute('aria-pressed', mode === 'mask');
+    $('#maskTools').hidden = mode !== 'mask';
+  }
+  $('#pinModeBtn').addEventListener('click', function () { setPhotoMode('pin'); });
+  $('#maskModeBtn').addEventListener('click', function () { setPhotoMode('mask'); });
+  function setMaskTool(tool) {
+    state.maskTool = tool;
+    $('#maskBrushBtn').setAttribute('aria-pressed', tool === 'brush');
+    $('#maskEraserBtn').setAttribute('aria-pressed', tool === 'eraser');
+  }
+  $('#maskBrushBtn').addEventListener('click', function () { setMaskTool('brush'); });
+  $('#maskEraserBtn').addEventListener('click', function () { setMaskTool('eraser'); });
+  $('#maskOpacityRange').addEventListener('input', function (e) {
+    maskCanvas.style.opacity = (+e.target.value / 100).toFixed(2);
+  });
+  function maskSnapshot() {
+    if (!maskCanvas.width) return;
+    state.maskUndo.push(maskCanvas.toDataURL('image/png'));
+    if (state.maskUndo.length > 20) state.maskUndo.shift();
+    state.maskRedo = [];
+  }
+  function restoreMaskDataUrl(dataUrl, done) {
+    if (!maskCanvas.width) { if (done) done(); return; }
+    maskCtx.save();
+    maskCtx.globalCompositeOperation = 'source-over';
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    if (!dataUrl) { maskCtx.restore(); updateMaskState(); if (done) done(); return; }
+    var img = new Image();
+    img.onload = function () {
+      maskCtx.drawImage(img, 0, 0, maskCanvas.width, maskCanvas.height);
+      maskCtx.restore(); updateMaskState(); if (done) done();
+    };
+    img.onerror = function () { maskCtx.restore(); updateMaskState(); if (done) done(); };
+    img.src = dataUrl;
+  }
+  function scaledMaskDataUrl(maxDim) {
+    if (!maskCanvas.width) return '';
+    var scale = Math.min(1, maxDim / Math.max(maskCanvas.width, maskCanvas.height));
+    if (scale === 1) return maskCanvas.toDataURL('image/png');
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(maskCanvas.width * scale));
+    c.height = Math.max(1, Math.round(maskCanvas.height * scale));
+    c.getContext('2d').drawImage(maskCanvas, 0, 0, c.width, c.height);
+    return c.toDataURL('image/png');
+  }
+  function updateMaskState() {
+    var has = false;
+    if (maskCanvas.width) {
+      var c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      var ctx = c.getContext('2d');
+      ctx.drawImage(maskCanvas, 0, 0, 128, 128);
+      var data = ctx.getImageData(0, 0, 128, 128).data;
+      for (var i = 3; i < data.length; i += 4) if (data[i] > 8) { has = true; break; }
+    }
+    state.maskHas = has;
+    state.maskDataUrl = has ? scaledMaskDataUrl(768) : '';
+    renderMaskStatus();
+    refreshPromptAndBrief(false);
+  }
+  function renderMaskStatus() {
+    var el = $('#maskStatus');
+    if (el) el.textContent = state.maskHas ? t('maskReady') : t('maskNone');
+    var undo = $('#maskUndoBtn'), redo = $('#maskRedoBtn');
+    if (undo) undo.disabled = !state.maskUndo.length;
+    if (redo) redo.disabled = !state.maskRedo.length;
+  }
+  function initMaskForPhoto(keepMask) {
+    if (!state.photo) return;
+    var hadMask = state.maskHas;
+    var img = new Image();
+    img.onload = function () {
+      var scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      var w = Math.max(1, Math.round(img.width * scale));
+      var h = Math.max(1, Math.round(img.height * scale));
+      var sizeChanged = maskCanvas.width !== w || maskCanvas.height !== h;
+      if (sizeChanged) { maskCanvas.width = w; maskCanvas.height = h; }
+      if (keepMask && state.maskDataUrl) {
+        restoreMaskDataUrl(state.maskDataUrl);
+      } else {
+        maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+        state.maskUndo = []; state.maskRedo = []; state.maskHas = false; state.maskDataUrl = '';
+        renderMaskStatus(); refreshPromptAndBrief(false);
+        if (hadMask && !keepMask) toast(t('maskClearedByPhotoEdit'));
+      }
+    };
+    img.src = state.photo;
+  }
+  function maskPoint(e) {
+    var rect = maskCanvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width * maskCanvas.width,
+             y: (e.clientY - rect.top) / rect.height * maskCanvas.height,
+             scale: maskCanvas.width / rect.width };
+  }
+  function drawMaskLine(from, to, scale) {
+    maskCtx.save();
+    maskCtx.lineCap = 'round'; maskCtx.lineJoin = 'round';
+    maskCtx.lineWidth = Math.max(2, +$('#brushSizeRange').value * scale);
+    if (state.maskTool === 'eraser') maskCtx.globalCompositeOperation = 'destination-out';
+    else { maskCtx.globalCompositeOperation = 'source-over'; maskCtx.strokeStyle = 'rgba(201,111,74,1)'; }
+    maskCtx.beginPath(); maskCtx.moveTo(from.x, from.y); maskCtx.lineTo(to.x, to.y); maskCtx.stroke();
+    maskCtx.restore();
+  }
+  maskCanvas.addEventListener('pointerdown', function (e) {
+    if (state.photoMode !== 'mask' || !maskCanvas.width) return;
+    e.preventDefault();
+    maskSnapshot();
+    maskDrawing = true;
+    maskLast = maskPoint(e);
+    drawMaskLine(maskLast, maskLast, maskLast.scale);
+    if (maskCanvas.setPointerCapture) maskCanvas.setPointerCapture(e.pointerId);
+  });
+  maskCanvas.addEventListener('pointermove', function (e) {
+    if (!maskDrawing) return;
+    e.preventDefault();
+    var pt = maskPoint(e);
+    drawMaskLine(maskLast, pt, pt.scale);
+    maskLast = pt;
+  });
+  ['pointerup', 'pointercancel'].forEach(function (ev) {
+    maskCanvas.addEventListener(ev, function () {
+      if (!maskDrawing) return;
+      maskDrawing = false; maskLast = null; updateMaskState();
+    });
+  });
+  $('#maskUndoBtn').addEventListener('click', function () {
+    if (!state.maskUndo.length) return;
+    state.maskRedo.push(maskCanvas.toDataURL('image/png'));
+    restoreMaskDataUrl(state.maskUndo.pop());
+  });
+  $('#maskRedoBtn').addEventListener('click', function () {
+    if (!state.maskRedo.length) return;
+    state.maskUndo.push(maskCanvas.toDataURL('image/png'));
+    restoreMaskDataUrl(state.maskRedo.pop());
+  });
+  $('#maskClearBtn').addEventListener('click', function () {
+    maskSnapshot();
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    updateMaskState();
+  });
+  $('#maskInvertBtn').addEventListener('click', function () {
+    if (!maskCanvas.width) return;
+    maskSnapshot();
+    var tmp = document.createElement('canvas');
+    tmp.width = maskCanvas.width; tmp.height = maskCanvas.height;
+    tmp.getContext('2d').drawImage(maskCanvas, 0, 0);
+    maskCtx.save();
+    maskCtx.globalCompositeOperation = 'source-over';
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    maskCtx.fillStyle = 'rgba(201,111,74,1)';
+    maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    maskCtx.globalCompositeOperation = 'destination-out';
+    maskCtx.drawImage(tmp, 0, 0);
+    maskCtx.restore();
+    updateMaskState();
+  });
+  /* OpenAI/proxy mask file: same size as base image, transparent = edit. */
+  function providerMaskDataUrl() {
+    return new Promise(function (resolve) {
+      if (!state.maskHas || !state.baseImage) { resolve(null); return; }
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = 'rgba(255,255,255,1)';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.drawImage(maskCanvas, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = state.baseImage;
+    });
+  }
+  $('#maskDownloadBtn').addEventListener('click', function () {
+    providerMaskDataUrl().then(function (url) {
+      if (url) download(url, 'homeshift-mask.png');
+      else toast(t('maskNone'));
+    });
+  });
+
+  /* ---------- 2D floor plan ---------- */
+  var CATEGORY_COLOURS = { seating: '#E9C9B8', sleep: '#C9D8CE', storage: '#D8C7A8',
+    tables: '#BFD3D0', appliances: '#CBD5E1', kids: '#F2D8A7' };
+  function itemName(item) {
+    var f = Core.furnitureById(item.catalogId);
+    return f ? (f.name[briefLang()] || f.name.hant) : item.catalogId;
+  }
+  function selectedItem() {
+    return state.plan.items.filter(function (it) { return it.id === state.selectedItemId; })[0] || null;
+  }
+  function planChanged(renderList) {
+    state.plan = Core.normalizePlan(state.plan);
+    renderPlanSvg(); renderPlanMetrics(); renderSelectedItem();
+    if (renderList) renderOpeningList();
+    $('#planConversion').textContent = planConversionText();
+    refreshPromptAndBrief(false);
+  }
+  function planConversionText() {
+    var c = Core.areaConversions(state.plan.roomW, state.plan.roomD);
+    return state.plan.roomW + '×' + state.plan.roomD + 'cm（' +
+      Core.cmToFeet(state.plan.roomW) + '×' + Core.cmToFeet(state.plan.roomD) + ' ft）· ' +
+      c.sqft + ' ' + (state.lang === 'en' ? 'sq ft' : '呎') + ' · ' + c.m2 + 'm²';
+  }
+  function renderPlanPresets() {
+    chipGroup($('#planPresetChips'),
+      Core.PLAN_PRESETS.map(function (p) { return [p.id, t('planPreset_' + p.id)]; })
+        .concat(state.plan.preset === 'custom' ? [['custom', t('planPreset_custom')]] : []),
+      [state.plan.preset], function (id) {
+        if (id === 'custom') return;
+        state.plan = Core.defaultPlan(id);
+        state.selectedItemId = state.plan.items.length ? state.plan.items[0].id : null;
+        renderPlanAll(); refreshPromptAndBrief(false);
+      });
+  }
+  function openingCoords(plan, o) {
+    if (o.wall === 'top') return { x1: o.pos, y1: 0, x2: o.pos + o.width, y2: 0 };
+    if (o.wall === 'bottom') return { x1: o.pos, y1: plan.roomD, x2: o.pos + o.width, y2: plan.roomD };
+    if (o.wall === 'left') return { x1: 0, y1: o.pos, x2: 0, y2: o.pos + o.width };
+    return { x1: plan.roomW, y1: o.pos, x2: plan.roomW, y2: o.pos + o.width };
+  }
+  function renderPlanSvg() {
+    var plan = state.plan, pad = 58;
+    var parts = [];
+    parts.push('<svg id="planSvg" viewBox="' + (-pad) + ' ' + (-pad) + ' ' + (plan.roomW + pad * 2) + ' ' +
+      (plan.roomD + pad * 2) + '" role="img" aria-label="' + esc(t('planSvgLabel')) + '">');
+    parts.push('<defs>' +
+      '<pattern id="grid10" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="#E7DCC8" stroke-width="0.7"/></pattern>' +
+      '<pattern id="grid50" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#CDBFA5" stroke-width="1.4"/></pattern>' +
+      '</defs>');
+    parts.push('<rect x="0" y="0" width="' + plan.roomW + '" height="' + plan.roomD + '" fill="#FFFDF8"/>');
+    parts.push('<rect x="0" y="0" width="' + plan.roomW + '" height="' + plan.roomD + '" fill="url(#grid10)"/>');
+    parts.push('<rect x="0" y="0" width="' + plan.roomW + '" height="' + plan.roomD + '" fill="url(#grid50)"/>');
+    parts.push('<text x="' + (plan.roomW / 2) + '" y="-18" text-anchor="middle" font-size="23" font-weight="700" fill="#22302C">' +
+      plan.roomW + 'cm</text>');
+    parts.push('<text x="-18" y="' + (plan.roomD / 2) + '" text-anchor="middle" font-size="23" font-weight="700" fill="#22302C" transform="rotate(-90 -18 ' +
+      (plan.roomD / 2) + ')">' + plan.roomD + 'cm</text>');
+    plan.items.forEach(function (it) {
+      var selected = it.id === state.selectedItemId;
+      var name = itemName(it);
+      parts.push('<g class="plan-item" data-item-id="' + esc(it.id) + '" tabindex="0" role="button" aria-label="' +
+        esc(name + ' ' + it.w + '×' + it.d + 'cm') + '"><title>' + esc(name) + '</title>' +
+        '<rect class="body" x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.d +
+        '" rx="6" fill="' + (CATEGORY_COLOURS[it.category] || '#EFE6D8') + '" stroke="' +
+        (selected ? '#A9552F' : '#14665A') + '" stroke-width="' + (selected ? 5 : 2.5) + '"/>');
+      if (it.w >= 70 && it.d >= 42) {
+        parts.push('<text x="' + (it.x + it.w / 2) + '" y="' + (it.y + it.d / 2 - 3) +
+          '" text-anchor="middle" font-size="21" font-weight="700" fill="#22302C" pointer-events="none" textLength="' +
+          Math.min(it.w - 14, Math.max(40, name.length * 21)) + '" lengthAdjust="spacingAndGlyphs">' + esc(name) + '</text>' +
+          '<text x="' + (it.x + it.w / 2) + '" y="' + (it.y + it.d / 2 + 20) +
+          '" text-anchor="middle" font-size="17" fill="#5C6B64" pointer-events="none">' + it.w + '×' + it.d + '</text>');
+      }
+      parts.push('</g>');
+    });
+    parts.push('<rect x="0" y="0" width="' + plan.roomW + '" height="' + plan.roomD +
+      '" fill="none" stroke="#22302C" stroke-width="8" pointer-events="none"/>');
+    plan.openings.forEach(function (o) {
+      var c = openingCoords(plan, o);
+      var label = (o.type === 'door' ? t('openingDoor') : t('openingWindow')) + ' ' + o.width + 'cm';
+      parts.push('<g class="plan-opening" data-opening-id="' + esc(o.id) + '" tabindex="0" role="button" aria-label="' + esc(label) + '"><title>' + esc(label) + '</title>');
+      if (o.type === 'window') {
+        var off = (o.wall === 'top' || o.wall === 'bottom') ? { x: 0, y: 7 } : { x: 7, y: 0 };
+        parts.push('<line x1="' + c.x1 + '" y1="' + c.y1 + '" x2="' + c.x2 + '" y2="' + c.y2 + '" stroke="#FFFDF8" stroke-width="13"/>');
+        parts.push('<line x1="' + (c.x1 + off.x) + '" y1="' + (c.y1 + off.y) + '" x2="' + (c.x2 + off.x) + '" y2="' + (c.y2 + off.y) + '" stroke="#2E7FA8" stroke-width="4"/>');
+        parts.push('<line x1="' + (c.x1 - off.x) + '" y1="' + (c.y1 - off.y) + '" x2="' + (c.x2 - off.x) + '" y2="' + (c.y2 - off.y) + '" stroke="#2E7FA8" stroke-width="4"/>');
+      } else {
+        parts.push('<line x1="' + c.x1 + '" y1="' + c.y1 + '" x2="' + c.x2 + '" y2="' + c.y2 + '" stroke="#FFFDF8" stroke-width="14"/>');
+        var leaf = doorLeaf(plan, o);
+        parts.push('<line x1="' + leaf.x1 + '" y1="' + leaf.y1 + '" x2="' + leaf.x2 + '" y2="' + leaf.y2 + '" stroke="#A9552F" stroke-width="5"/>');
+        parts.push('<path d="' + leaf.arc + '" fill="none" stroke="#A9552F" stroke-width="2.5" stroke-dasharray="7 6"/>');
+      }
+      parts.push('</g>');
+    });
+    parts.push('</svg>');
+    $('#planWrap').innerHTML = parts.join('');
+    bindPlanSvgEvents();
+  }
+  function doorLeaf(plan, o) {
+    var w = o.width;
+    if (o.wall === 'bottom') return { x1: o.pos, y1: plan.roomD, x2: o.pos, y2: plan.roomD - w,
+      arc: 'M' + o.pos + ' ' + (plan.roomD - w) + ' A' + w + ' ' + w + ' 0 0 1 ' + (o.pos + w) + ' ' + plan.roomD };
+    if (o.wall === 'top') return { x1: o.pos, y1: 0, x2: o.pos, y2: w,
+      arc: 'M' + o.pos + ' ' + w + ' A' + w + ' ' + w + ' 0 0 0 ' + (o.pos + w) + ' 0' };
+    if (o.wall === 'left') return { x1: 0, y1: o.pos, x2: w, y2: o.pos,
+      arc: 'M' + w + ' ' + o.pos + ' A' + w + ' ' + w + ' 0 0 1 0 ' + (o.pos + w) };
+    return { x1: plan.roomW, y1: o.pos, x2: plan.roomW - w, y2: o.pos,
+      arc: 'M' + (plan.roomW - w) + ' ' + o.pos + ' A' + w + ' ' + w + ' 0 0 0 ' + plan.roomW + ' ' + (o.pos + w) };
+  }
+  function svgPoint(e) {
+    var svg = $('#planSvg'), rect = svg.getBoundingClientRect(), pad = 58;
+    return { x: (e.clientX - rect.left) / rect.width * (state.plan.roomW + pad * 2) - pad,
+             y: (e.clientY - rect.top) / rect.height * (state.plan.roomD + pad * 2) - pad };
+  }
+  function snap5(v) { return Math.round(v / 5) * 5; }
+  function bindPlanSvgEvents() {
+    $$('#planSvg .plan-item').forEach(function (el) {
+      var id = el.getAttribute('data-item-id');
+      el.addEventListener('pointerdown', function (e) {
+        var item = state.plan.items.filter(function (it) { return it.id === id; })[0];
+        if (!item) return;
+        e.preventDefault();
+        state.selectedItemId = id;
+        var start = svgPoint(e), origX = item.x, origY = item.y;
+        el.setPointerCapture && el.setPointerCapture(e.pointerId);
+        function move(ev) {
+          var pt = svgPoint(ev);
+          item.x = snap5(origX + pt.x - start.x);
+          item.y = snap5(origY + pt.y - start.y);
+          el.setAttribute('transform', 'translate(' + (item.x - origX) + ' ' + (item.y - origY) + ')');
+          renderPlanMetrics();
+        }
+        function up() {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          planChanged(false);
+          var again = document.querySelector('[data-item-id="' + id + '"]');
+          if (again) again.focus();
+        }
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+        renderSelectedItem();
+      });
+      el.addEventListener('keydown', function (e) {
+        var item = state.plan.items.filter(function (it) { return it.id === id; })[0];
+        if (!item) return;
+        var step = e.shiftKey ? 25 : 5, used = true;
+        state.selectedItemId = id;
+        if (e.key === 'ArrowLeft') item.x -= step;
+        else if (e.key === 'ArrowRight') item.x += step;
+        else if (e.key === 'ArrowUp') item.y -= step;
+        else if (e.key === 'ArrowDown') item.y += step;
+        else if (e.key === 'r' || e.key === 'R') rotateItem(item);
+        else if (e.key === 'Delete' || e.key === 'Backspace') {
+          state.plan.items = state.plan.items.filter(function (it) { return it.id !== id; });
+          state.selectedItemId = null;
+        } else used = false;
+        if (used) {
+          e.preventDefault(); planChanged(false);
+          var again = document.querySelector('[data-item-id="' + id + '"]');
+          if (again) again.focus();
+        }
+      });
+      el.addEventListener('focus', function () {
+        if (state.selectedItemId !== id) { state.selectedItemId = id; renderSelectedItem(); }
+      });
+    });
+    $$('#planSvg .plan-opening').forEach(function (el) {
+      var id = el.getAttribute('data-opening-id');
+      el.addEventListener('pointerdown', function (e) {
+        var opening = state.plan.openings.filter(function (o) { return o.id === id; })[0];
+        if (!opening) return;
+        e.preventDefault();
+        var start = svgPoint(e), orig = opening.pos;
+        el.setPointerCapture && el.setPointerCapture(e.pointerId);
+        function move(ev) {
+          var pt = svgPoint(ev);
+          var delta = (opening.wall === 'top' || opening.wall === 'bottom') ? pt.x - start.x : pt.y - start.y;
+          var wallLen = (opening.wall === 'top' || opening.wall === 'bottom') ? state.plan.roomW : state.plan.roomD;
+          opening.pos = Math.max(0, Math.min(wallLen - opening.width, snap5(orig + delta)));
+          var applied = opening.pos - orig;
+          el.setAttribute('transform', (opening.wall === 'top' || opening.wall === 'bottom')
+            ? 'translate(' + applied + ' 0)' : 'translate(0 ' + applied + ')');
+        }
+        function up() {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          planChanged(true);
+        }
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      });
+      el.addEventListener('keydown', function (e) {
+        var opening = state.plan.openings.filter(function (o) { return o.id === id; })[0];
+        if (!opening) return;
+        var step = e.shiftKey ? 25 : 5, used = true;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') opening.pos -= step;
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') opening.pos += step;
+        else used = false;
+        if (used) { e.preventDefault(); planChanged(true); }
+      });
+    });
+  }
+  function rotateItem(item) {
+    var tmp = item.w; item.w = item.d; item.d = tmp;
+    item.rotation = ((item.rotation || 0) + 90) % 360;
+  }
+  function renderPlanMetrics() {
+    var m = Core.planMetrics(state.plan);
+    var html = '<p><strong>' + esc(t('footprint')) + '</strong>：' + m.footprintPercent + '%</p>' +
+      '<p><strong>' + esc(t('freeSpace')) + '</strong>：' + m.freeAreaM2 + 'm²</p>';
+    var warnings = [];
+    if (m.overlaps.length) warnings.push(t('planOverlap'));
+    if (m.outOfBounds.length) warnings.push(t('planOutOfBounds'));
+    if (m.blockedDoors.length) warnings.push(t('planDoorBlocked'));
+    if (warnings.length) html += warnings.map(function (w) { return '<p class="warn">⚠ ' + esc(w) + '</p>'; }).join('');
+    else html += '<p class="ok">✓ ' + esc(t('planOk')) + '</p>';
+    if (m.tightGaps.length) {
+      var minGap = Math.min.apply(null, m.tightGaps.map(function (g) { return g.gap; }));
+      html += '<p>' + esc(t('planTightGap')) + ' ' + minGap + 'cm。</p>';
+    }
+    html += '<p>' + esc(m.wheelchairTurningSpace ? t('planTurningYes') : t('planTurningNo')) + '</p>';
+    html += '<p class="hint">' + esc(t('planGapAdvice')) + '</p>';
+    $('#planMetricsBox').innerHTML = html;
+    $('#planConversion').textContent = planConversionText();
+  }
+  function renderOpeningList() {
+    var box = $('#openingList'); box.innerHTML = '';
+    state.plan.openings.forEach(function (o) {
+      var wallLen = (o.wall === 'top' || o.wall === 'bottom') ? state.plan.roomW : state.plan.roomD;
+      var row = document.createElement('div'); row.className = 'opening-row';
+      row.innerHTML = '<strong class="opening-name">' + esc(o.type === 'door' ? t('openingDoor') : t('openingWindow')) + '</strong>' +
+        '<label>' + esc(t('openingWall')) + '<select data-f="wall">' +
+        ['top', 'bottom', 'left', 'right'].map(function (w) {
+          return '<option value="' + w + '"' + (w === o.wall ? ' selected' : '') + '>' +
+            esc(t('wall' + w.charAt(0).toUpperCase() + w.slice(1))) + '</option>';
+        }).join('') + '</select></label>' +
+        '<label>' + esc(t('openingPos')) + ' <span data-role="posVal">' + o.pos + '</span>' +
+        '<input type="range" data-f="pos" min="0" max="' + Math.max(0, wallLen - o.width) + '" step="5" value="' + o.pos + '"></label>' +
+        '<div class="adv-only"><label>' + esc(t('openingWidth')) +
+        '<input type="number" data-f="width" min="40" max="300" step="5" value="' + o.width + '"></label></div>' +
+        '<button type="button" class="btn small danger" data-act="del">' + esc(t('deleteOpening')) + '</button>';
+      row.querySelector('[data-f="wall"]').addEventListener('change', function (e) {
+        o.wall = e.target.value; planChanged(true);
+      });
+      row.querySelector('[data-f="pos"]').addEventListener('input', function (e) {
+        o.pos = +e.target.value;
+        row.querySelector('[data-role="posVal"]').textContent = o.pos;
+        state.plan = Core.normalizePlan(state.plan);
+        renderPlanSvg(); renderPlanMetrics(); refreshPromptAndBrief(false);
+      });
+      row.querySelector('[data-f="width"]').addEventListener('change', function (e) {
+        o.width = +e.target.value; planChanged(true);
+      });
+      row.querySelector('[data-act="del"]').addEventListener('click', function () {
+        state.plan.openings = state.plan.openings.filter(function (x) { return x.id !== o.id; });
+        planChanged(true);
+      });
+      box.appendChild(row);
+    });
+  }
+  function renderSelectedItem() {
+    var box = $('#selectedItemBox'), item = selectedItem();
+    if (!item) { box.innerHTML = '<p class="hint">' + esc(t('noFurnitureSelected')) + '</p>'; return; }
+    var f = Core.furnitureById(item.catalogId);
+    box.innerHTML = '<p><strong>' + esc(itemName(item)) + '</strong> · ' + item.w + '×' + item.d + '×' + item.h + 'cm</p>' +
+      '<p class="hint">' + esc(f.note[briefLang()] || f.note.hant) + '</p>' +
+      '<div class="selected-actions">' +
+      '<button type="button" class="btn small" data-act="rotate">' + esc(t('rotateFurniture')) + '</button>' +
+      '<button type="button" class="btn small" data-act="duplicate">' + esc(t('duplicateFurniture')) + '</button>' +
+      '<button type="button" class="btn small danger" data-act="delete">' + esc(t('deleteFurniture')) + '</button></div>' +
+      '<div class="adv-only"><div class="adv-grid">' +
+      [['x', 'itemX'], ['y', 'itemY'], ['w', 'itemWidth'], ['d', 'itemDepth'], ['h', 'itemHeight']].map(function (spec) {
+        return '<label>' + esc(t(spec[1])) + '<input type="number" data-f="' + spec[0] + '" value="' + item[spec[0]] + '" step="5"></label>';
+      }).join('') + '</div></div>';
+    box.querySelector('[data-act="rotate"]').addEventListener('click', function () { rotateItem(item); planChanged(false); });
+    box.querySelector('[data-act="duplicate"]').addEventListener('click', function () {
+      var copy = Core.createPlanItem(item.catalogId, item.x + 25, item.y + 25,
+        { w: item.w, d: item.d, h: item.h, rotation: item.rotation });
+      copy.id = 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      state.plan.items.push(copy); state.selectedItemId = copy.id; planChanged(false);
+    });
+    box.querySelector('[data-act="delete"]').addEventListener('click', function () {
+      state.plan.items = state.plan.items.filter(function (it) { return it.id !== item.id; });
+      state.selectedItemId = null; planChanged(false);
+    });
+    box.querySelectorAll('[data-f]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        item[input.getAttribute('data-f')] = +input.value;
+        planChanged(false);
+      });
+    });
+  }
+  function renderFurnitureFilters() {
+    var sel = $('#furnitureCategory'), prev = sel.value || 'all';
+    sel.innerHTML = ['all'].concat(Core.FURNITURE_CATEGORIES).map(function (c) {
+      return '<option value="' + c + '"' + (c === prev ? ' selected' : '') + '>' + esc(t('furnCat_' + c)) + '</option>';
+    }).join('');
+  }
+  function renderFurnitureGrid() {
+    var query = ($('#furnitureSearch').value || '').trim().toLowerCase();
+    var category = $('#furnitureCategory').value || 'all';
+    var grid = $('#furnitureGrid'); grid.innerHTML = '';
+    var shown = 0;
+    Core.FURNITURE_LIBRARY.forEach(function (f) {
+      if (category !== 'all' && f.category !== category) return;
+      var hay = (f.name.hant + ' ' + f.name.hans + ' ' + f.name.en + ' ' + f.note.hant + ' ' + f.note.en).toLowerCase();
+      if (query && hay.indexOf(query) === -1) return;
+      shown++;
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'furniture-card';
+      b.setAttribute('aria-label', t('addFurniture') + ' ' + (f.name[briefLang()] || f.name.hant));
+      b.innerHTML = '<strong>' + esc(f.name[briefLang()] || f.name.hant) + '</strong>' +
+        '<span class="dims">' + f.w + '×' + f.d + '×' + f.h + 'cm</span>' +
+        '<span class="note">' + esc(f.note[briefLang()] || f.note.hant) + '</span>';
+      b.addEventListener('click', function () {
+        var n = state.plan.items.length;
+        var item = Core.createPlanItem(f.id,
+          Math.max(0, Math.min(state.plan.roomW - f.w, 25 + (n % 5) * 30)),
+          Math.max(0, Math.min(state.plan.roomD - f.d, 25 + (n % 4) * 30)));
+        item.id = 'item-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        state.plan.items.push(item);
+        state.selectedItemId = item.id;
+        planChanged(false);
+        toast(t('planAdded'));
+      });
+      grid.appendChild(b);
+    });
+    if (!shown) grid.innerHTML = '<p class="hint">' + esc(t('noFurnitureFound')) + '</p>';
+  }
+  function renderPlanAll() {
+    state.plan = Core.normalizePlan(state.plan);
+    if (!selectedItem() && state.plan.items.length) state.selectedItemId = state.plan.items[0].id;
+    $('#roomWidthInput').value = state.plan.roomW;
+    $('#roomDepthInput').value = state.plan.roomD;
+    renderPlanPresets(); renderPlanSvg(); renderOpeningList();
+    renderFurnitureFilters(); renderFurnitureGrid();
+    renderSelectedItem(); renderPlanMetrics();
+  }
+  $('#roomWidthInput').addEventListener('change', function (e) {
+    state.plan.roomW = +e.target.value; state.plan.preset = 'custom'; renderPlanAll(); refreshPromptAndBrief(false);
+  });
+  $('#roomDepthInput').addEventListener('change', function (e) {
+    state.plan.roomD = +e.target.value; state.plan.preset = 'custom'; renderPlanAll(); refreshPromptAndBrief(false);
+  });
+  $('#addDoorBtn').addEventListener('click', function () {
+    state.plan.openings.push({ id: 'opening-' + Date.now(), type: 'door', wall: 'bottom',
+      pos: Math.max(0, Math.round(state.plan.roomW / 2 - 45)), width: 90 });
+    planChanged(true);
+  });
+  $('#addWindowBtn').addEventListener('click', function () {
+    state.plan.openings.push({ id: 'opening-' + Date.now(), type: 'window', wall: 'top',
+      pos: Math.max(0, Math.round(state.plan.roomW / 2 - 60)), width: 120 });
+    planChanged(true);
+  });
+  $('#furnitureSearch').addEventListener('input', renderFurnitureGrid);
+  $('#furnitureCategory').addEventListener('change', renderFurnitureGrid);
+  function planSvgString() {
+    var svg = $('#planSvg').cloneNode(true);
+    svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    var pad = 58, w = state.plan.roomW + pad * 2, d = state.plan.roomD + pad * 2;
+    svg.setAttribute('width', '1400');
+    svg.setAttribute('height', String(Math.round(1400 * d / w)));
+    var bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('x', -pad); bg.setAttribute('y', -pad);
+    bg.setAttribute('width', w); bg.setAttribute('height', d);
+    bg.setAttribute('fill', '#FFFDF8');
+    svg.insertBefore(bg, svg.firstChild);
+    return new XMLSerializer().serializeToString(svg);
+  }
+  $('#downloadPlanSvgBtn').addEventListener('click', function () {
+    download(URL.createObjectURL(new Blob([planSvgString()], { type: 'image/svg+xml' })), 'homeshift-floor-plan.svg');
+  });
+  $('#downloadPlanPngBtn').addEventListener('click', function () {
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement('canvas');
+      c.width = 1600; c.height = Math.round(1600 * img.height / img.width);
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFDF8'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      download(c.toDataURL('image/png'), 'homeshift-floor-plan.png');
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(planSvgString());
+  });
+
 
   /* ---------- questionnaire ---------- */
   function fillSelect(el, items, value) {
@@ -319,12 +908,14 @@
     var pinNotes = state.pins.filter(function (p) { return p.note; })
       .map(function (p, i) { return '(' + (i + 1) + ') ' + p.note; }).join('; ');
     if (pinNotes) a.notes = (a.notes ? a.notes + '; ' : '') + 'Marked spots: ' + pinNotes;
+    a.plan = state.plan;
+    a.mask = state.maskHas;
     return a;
   }
   function refreshPromptAndBrief(force) {
     var p = Core.buildPrompt(answersForPrompt());
     if (force || !state.promptEdited) { $('#promptEn').value = p.en; $('#promptZh').value = p.zh; }
-    $('#briefBox').textContent = Core.buildBrief(state.answers, briefLang());
+    $('#briefBox').textContent = Core.buildBrief(Object.assign({}, state.answers, { plan: state.plan }), briefLang());
   }
   $('#promptEn').addEventListener('input', function () { state.promptEdited = true; });
   $('#regenPromptBtn').addEventListener('click', function () { state.promptEdited = false; refreshPromptAndBrief(true); });
@@ -518,6 +1109,7 @@
     }
     if (!order.length) { errBox.textContent = t('err_noKey'); errBox.hidden = false; return; }
     var slot = normaliseSlot(state.slots[order[0]]);
+    if (state.maskHas) prompt = Core.withMaskInstruction(prompt, 'en');
     var count = +$('#variantSelect').value || 1;
     var est = Core.estimateCost(slot.provider, count);
     state.pendingGen = { prompt: prompt, order: order, count: count, isRefine: isRefine };
@@ -526,6 +1118,11 @@
     $('#confirmModel').textContent = slot.model || '—';
     $('#confirmCost').textContent = est.usd === null ? t('variesCost')
       : (est.usd === 0 ? t('freeAllowance') : 'US$' + est.usd.toFixed(3) + ' · ' + t('estCostNote'));
+    var maskSupport = Ad.PROVIDERS[slot.provider].maskSupport;
+    $('#confirmMask').textContent = !state.maskHas ? t('confirmMaskNone')
+      : (maskSupport === 'native' ? t('confirmMaskNative')
+        : (maskSupport === 'proxy' ? t('confirmMaskProxy') : t('confirmMaskPromptOnly')))
+        + (order.length > 1 && state.maskHas ? ' ' + t('confirmMaskFallback') : '');
     $('#confirmPrompt').textContent = prompt;
     var dlg = $('#confirmDialog');
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
@@ -553,8 +1150,11 @@
       if (pos >= job.order.length) return Promise.reject({ code: 'unknown' });
       var slot = normaliseSlot(state.slots[job.order[pos]]);
       var prep = slot.provider === 'cloudflare' ? downscale(state.baseImage, 511) : Promise.resolve(state.baseImage);
-      return prep.then(function (img) {
-        var req = { prompt: job.prompt, imageDataUrl: img, count: job.count,
+      var maskPrep = (state.maskHas && (slot.provider === 'openai' || slot.provider === 'proxy'))
+        ? providerMaskDataUrl() : Promise.resolve(null);
+      return Promise.all([prep, maskPrep]).then(function (prepared) {
+        var img = prepared[0];
+        var req = { prompt: job.prompt, imageDataUrl: img, maskDataUrl: prepared[1], count: job.count,
           size: $('#sizeSelect').value || undefined, quality: $('#qualitySelect').value,
           aspect: $('#aspectSelect').value || undefined, seed: seedVal };
         /* Providers without native n: call repeatedly for variants. */
@@ -683,7 +1283,8 @@
     return Core.sanitiseForExport({
       app: 'homeshift-hk', version: VERSION, name: name || 'untitled',
       savedAt: new Date().toISOString(),
-      answers: state.answers, pins: state.pins,
+      answers: state.answers, pins: state.pins, plan: state.plan,
+      mask: { dataUrl: state.maskDataUrl, width: maskCanvas.width, height: maskCanvas.height, hasMask: state.maskHas },
       promptEn: $('#promptEn').value, promptZh: $('#promptZh').value,
       photo: state.photo, original: state.original,
       results: state.results
@@ -698,7 +1299,7 @@
     state.promptEdited = true;
     renderQuestionnaire(); renderPins(); renderResults();
     $('#promptEn').value = p.promptEn || ''; $('#promptZh').value = p.promptZh || '';
-    $('#briefBox').textContent = Core.buildBrief(state.answers, briefLang());
+    $('#briefBox').textContent = Core.buildBrief(Object.assign({}, state.answers, { plan: state.plan }), briefLang());
     toast(t('loaded'));
   }
   function renderProjects() {
@@ -723,7 +1324,7 @@
     var all = loadProjects();
     all.unshift(projectSnapshot(name));
     try { localStorage.setItem('hs-projects', JSON.stringify(all.slice(0, 20))); toast(t('saved')); }
-    catch (e) { toast(t('err_unknown')); }
+    catch (e) { toast(t('err_storageFull')); }
     renderProjects();
   });
   $('#exportBtn').addEventListener('click', function () {

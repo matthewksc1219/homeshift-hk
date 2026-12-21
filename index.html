@@ -76,6 +76,7 @@
     </div>
     <nav class="steps" aria-label="steps">
       <a href="#step1" data-i18n="step1">1 上載相片</a>
+      <a href="#plan" data-i18n="planNav">平面圖／傢俬</a>
       <a href="#step2" data-i18n="step2">2 揀需要／風格</a>
       <a href="#step3" data-i18n="step3">3 生成／微調</a>
     </nav>
@@ -100,6 +101,7 @@
     <div id="photoArea" hidden>
       <div class="photo-stage" id="photoStage">
         <img id="photoImg" alt="" data-i18n-alt="photoAlt">
+        <canvas id="maskCanvas" data-i18n-aria="maskCanvasLabel" aria-label="遮罩畫布"></canvas>
         <div id="pinLayer"></div>
       </div>
       <h3 data-i18n="photoTools">相片工具（本機處理）</h3>
@@ -116,12 +118,88 @@
         <div><label for="satRange" data-i18n="saturation">飽和度</label><input type="range" id="satRange" min="0" max="200" value="100"></div>
       </div>
       <button type="button" class="btn small" id="applyAdjustBtn" data-i18n="applyAdjust">套用調整</button>
+
+      <h3 data-i18n="maskTitle">局部遮罩編輯（mask）</h3>
+      <p class="hint" data-i18n="maskHint"></p>
+      <div class="seg" role="group" aria-label="photo edit mode">
+        <button type="button" id="pinModeBtn" aria-pressed="true" data-i18n="pinMode">標註 pin 模式</button>
+        <button type="button" id="maskModeBtn" aria-pressed="false" data-i18n="maskMode">遮罩模式</button>
+      </div>
+      <div id="maskTools" hidden>
+        <div class="tools" role="group" aria-label="mask tools">
+          <button type="button" class="btn small" id="maskBrushBtn" aria-pressed="true" data-i18n="maskBrush">畫筆</button>
+          <button type="button" class="btn small" id="maskEraserBtn" aria-pressed="false" data-i18n="maskEraser">擦膠</button>
+          <button type="button" class="btn small" id="maskUndoBtn" data-i18n="maskUndo">復原</button>
+          <button type="button" class="btn small" id="maskRedoBtn" data-i18n="maskRedo">重做</button>
+          <button type="button" class="btn small" id="maskInvertBtn" data-i18n="maskInvert">反轉遮罩</button>
+          <button type="button" class="btn small danger" id="maskClearBtn" data-i18n="maskClear">清除遮罩</button>
+          <button type="button" class="btn small" id="maskDownloadBtn" data-i18n="maskDownload">下載遮罩 PNG</button>
+        </div>
+        <div class="sliders">
+          <div><label for="brushSizeRange" data-i18n="brushSize">筆刷大小</label>
+            <input type="range" id="brushSizeRange" min="8" max="140" value="48"></div>
+          <div><label for="maskOpacityRange" data-i18n="maskOpacity">遮罩顯示透明度</label>
+            <input type="range" id="maskOpacityRange" min="20" max="90" value="55"></div>
+        </div>
+        <p class="hint" id="maskStatus" role="status" aria-live="polite"></p>
+        <p class="hint" data-i18n="maskStorageNote"></p>
+      </div>
       <h3 data-i18n="pinsTitle">標註 pin</h3>
       <p class="hint" data-i18n="pinsHint"></p>
       <div id="pinList"></div>
       <h3 data-i18n="paletteTitle">由相片抽出嘅色板</h3>
       <p class="hint" data-i18n="paletteHint"></p>
       <div class="palette" id="paletteBox"></div>
+    </div>
+    <div class="row-btns no-print"><a class="btn primary" href="#step2"><span data-i18n="nextStep">下一步</span> →</a></div>
+  </section>
+
+
+  <!-- 2D FLOOR PLAN -->
+  <section class="panel" id="plan" aria-labelledby="planh">
+    <h2 id="planh" data-i18n="planTitle">2D 平面草圖＋量尺</h2>
+    <p class="hint" data-i18n="planHint"></p>
+    <div class="chips" id="planPresetChips" role="group" aria-label="room presets"></div>
+    <div class="adv-only">
+      <div class="grid2">
+        <div><label for="roomWidthInput" data-i18n="roomWidthCm">房間闊（cm）</label>
+          <input type="number" id="roomWidthInput" min="180" max="900" step="5" inputmode="numeric"></div>
+        <div><label for="roomDepthInput" data-i18n="roomDepthCm">房間深（cm）</label>
+          <input type="number" id="roomDepthInput" min="180" max="900" step="5" inputmode="numeric"></div>
+      </div>
+    </div>
+    <p class="plan-conversion"><strong data-i18n="planConversion">房間面積</strong>：<span id="planConversion"></span></p>
+    <div class="plan-wrap" id="planWrap"></div>
+    <p class="hint" data-i18n="planKeyboardHint"></p>
+    <p class="hint" data-i18n="dragOpeningHint"></p>
+    <div class="tools no-print">
+      <button type="button" class="btn small" id="addDoorBtn" data-i18n="addDoor">加門</button>
+      <button type="button" class="btn small" id="addWindowBtn" data-i18n="addWindow">加窗</button>
+      <button type="button" class="btn small" id="downloadPlanPngBtn" data-i18n="downloadPlanPng">下載平面圖 PNG</button>
+      <button type="button" class="btn small" id="downloadPlanSvgBtn" data-i18n="downloadPlanSvg">下載平面圖 SVG</button>
+    </div>
+    <div id="openingList" class="opening-list no-print"></div>
+
+    <div class="plan-columns">
+      <div>
+        <h3 data-i18n="planMetrics">即時檢查</h3>
+        <div id="planMetricsBox" class="plan-metrics" role="status" aria-live="polite"></div>
+        <h3 data-i18n="selectedFurniture">已選傢俬</h3>
+        <div id="selectedItemBox"></div>
+      </div>
+      <div>
+        <details open>
+          <summary data-i18n="furnitureLibrary">香港傢俬尺寸庫</summary>
+          <p class="hint" data-i18n="furnitureLibraryHint"></p>
+          <div class="grid2 furniture-filters">
+            <div><label for="furnitureSearch" data-i18n="furnitureSearch">搜尋傢俬</label>
+              <input type="text" id="furnitureSearch" data-i18n-ph="furnitureSearchPlaceholder"></div>
+            <div><label for="furnitureCategory" data-i18n="furnitureCategory">傢俬分類</label>
+              <select id="furnitureCategory"></select></div>
+          </div>
+          <div class="furniture-grid" id="furnitureGrid"></div>
+        </details>
+      </div>
     </div>
     <div class="row-btns no-print"><a class="btn primary" href="#step2"><span data-i18n="nextStep">下一步</span> →</a></div>
   </section>
@@ -288,7 +366,7 @@
     <p data-i18n="disclaimer"></p>
     <p data-i18n="privacyNote"></p>
     <p><span data-i18n="appName">居變通</span> HomeShift HK · <span data-i18n="workName"></span> ·
-       <span data-i18n="version">版本</span> <span id="versionLabel">1.0.0</span> ·
+       <span data-i18n="version">版本</span> <span id="versionLabel">1.1.0</span> ·
        <span data-i18n="freeForever"></span></p>
   </footer>
 </main>
@@ -299,7 +377,8 @@
   <img class="thumb" id="confirmImg" alt="">
   <p><strong data-i18n="provider">供應商</strong>：<span id="confirmProvider"></span><br>
      <strong data-i18n="modelId">模型 ID</strong>：<span id="confirmModel"></span><br>
-     <strong data-i18n="estCost">估計費用</strong>：<span id="confirmCost"></span></p>
+     <strong data-i18n="estCost">估計費用</strong>：<span id="confirmCost"></span><br>
+     <strong data-i18n="confirmMask">遮罩</strong>：<span id="confirmMask"></span></p>
   <div class="prompt-preview" id="confirmPrompt" tabindex="0"></div>
   <div class="row-btns">
     <button type="button" class="btn accent" id="confirmSendBtn" data-i18n="confirmSend">確認送出</button>

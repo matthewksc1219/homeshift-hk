@@ -47,6 +47,230 @@
     whole: { en: 'whole flat open-plan view', zh: '全屋開放式視角' }
   };
 
+
+  /* ---------- 2D floor plan + Hong Kong furniture library (v1.1) ----------
+     All dimensions are centimetres. Sizes are common planning references,
+     not brand measurements and not architectural drawings. */
+  var FURNITURE_CATEGORIES = ['seating', 'sleep', 'storage', 'tables', 'appliances', 'kids'];
+  function furn(id, category, w, d, h, hant, hans, en, noteHant, noteHans, noteEn) {
+    return { id: id, category: category, w: w, d: d, h: h,
+      name: { hant: hant, hans: hans, en: en },
+      note: { hant: noteHant, hans: noteHans, en: noteEn } };
+  }
+  var FURNITURE_LIBRARY = [
+    furn('sofa2','seating',150,85,80,'二人梳化','二人梳化','2-seat sofa','細單位常用闊度','小单位常用宽度','Common compact width'),
+    furn('sofa3','seating',190,85,85,'三人梳化','三人梳化','3-seat sofa','先量電梯同門口轉角','先量电梯和门口转角','Check lift and door turns first'),
+    furn('sofabed','seating',160,90,85,'梳化床','梳化床','Sofa bed','打開床位要另預留約 110cm 深','打开床位要另预留约 110cm 深','Allow about 110cm extra depth when opened'),
+    furn('singlebed','sleep',95,190,45,'單人床','单人床','Single bed','連床架常見尺寸','连床架常见尺寸','Typical size including frame'),
+    furn('doublebed','sleep',140,190,45,'雙人床（4呎半）','双人床（4呎半）','Double bed (4.5 ft)','香港細睡房常用','香港小睡房常用','Common in small Hong Kong bedrooms'),
+    furn('bunkbed','sleep',100,200,170,'碌架床','碌架床','Bunk bed','留意樓底同上格安全欄','留意楼底和上格安全栏','Check ceiling height and top-bunk guard'),
+    furn('wardrobe','storage',120,60,210,'衣櫃','衣柜','Wardrobe','到頂款要量樓底同喉管位','到顶款要量楼底和喉管位','Measure ceiling and pipes for full-height units'),
+    furn('shoecabinet','storage',80,30,110,'薄身鞋櫃','薄身鞋柜','Slim shoe cabinet','玄關慳位；固定防傾倒','玄关省位；固定防倾倒','Space-saving entryway depth; anchor against tipping'),
+    furn('tvcabinet','storage',140,40,45,'電視櫃','电视柜','TV cabinet','預留插蘇同走線位','预留插座和走线位','Allow socket and cable space'),
+    furn('storagecabinet','storage',80,40,180,'儲物櫃','储物柜','Storage cabinet','高櫃要固定防傾倒','高柜要固定防倾倒','Anchor tall cabinets against tipping'),
+    furn('bookshelf','storage',80,30,180,'書架','书架','Bookcase','薄身款適合細房','薄身款适合小房','Slim depth suits small rooms'),
+    furn('diningtable','tables',120,75,75,'餐枱（四人）','餐枱（四人）','Dining table (4 seats)','拉椅要另預留約 60cm','拉椅要另预留约 60cm','Allow about 60cm to pull chairs out'),
+    furn('foldingtable','tables',80,60,75,'摺枱','折枱','Folding table','可收起騰出活動空間','可收起腾出活动空间','Folds away to free floor space'),
+    furn('desk','tables',120,60,75,'書枱／工作枱','书枱／工作枱','Desk / work table','WFH 建議深 60cm 起','WFH 建议深 60cm 起','60cm+ depth recommended for WFH'),
+    furn('officechair','seating',60,60,95,'辦公椅','办公椅','Office chair','連轆活動範圍要預留','连轮活动范围要预留','Allow rolling space'),
+    furn('coffeetable','tables',90,50,40,'茶几','茶几','Coffee table','同梳化之間預留通道','和梳化之间预留通道','Leave a walkway from the sofa'),
+    furn('washer','appliances',60,60,85,'洗衣機','洗衣机','Washing machine','另計喉管同開門位','另计喉管和开门位','Allow hoses and door swing'),
+    furn('fridge','appliances',60,65,170,'雪櫃','雪柜','Fridge','散熱同開門角度要預留','散热和开门角度要预留','Allow ventilation and door swing'),
+    furn('cot','kids',120,65,90,'BB 床','BB 床','Cot','留意安全標準同床欄間距','留意安全标准和床栏间距','Check safety standards and rail spacing'),
+    furn('kidsdesk','kids',90,55,70,'兒童書枱','儿童书枱',"Children's desk",'高度跟小朋友成長調節','高度跟小朋友成长调节','Adjust height as the child grows')
+  ];
+  function furnitureById(id) {
+    for (var i = 0; i < FURNITURE_LIBRARY.length; i++) if (FURNITURE_LIBRARY[i].id === id) return FURNITURE_LIBRARY[i];
+    return null;
+  }
+  var PLAN_PRESETS = [
+    { id: 'studio', roomW: 420, roomD: 320,
+      openings: [ { type: 'door', wall: 'bottom', pos: 30, width: 85 }, { type: 'window', wall: 'top', pos: 150, width: 160 } ],
+      items: [ ['sofa2', 25, 25], ['coffeetable', 55, 130], ['desk', 285, 20], ['officechair', 315, 90], ['singlebed', 215, 215, 90] ] },
+    { id: 'livingdining', roomW: 480, roomD: 340,
+      openings: [ { type: 'door', wall: 'bottom', pos: 365, width: 90 }, { type: 'window', wall: 'top', pos: 160, width: 180 } ],
+      items: [ ['sofa3', 30, 30], ['coffeetable', 80, 135], ['tvcabinet', 55, 255], ['diningtable', 330, 120] ] },
+    { id: 'bedroom', roomW: 340, roomD: 300,
+      openings: [ { type: 'door', wall: 'bottom', pos: 25, width: 80 }, { type: 'window', wall: 'top', pos: 110, width: 130 } ],
+      items: [ ['doublebed', 25, 25], ['wardrobe', 205, 25], ['desk', 205, 205] ] },
+    { id: 'studykids', roomW: 320, roomD: 280,
+      openings: [ { type: 'door', wall: 'bottom', pos: 120, width: 80 }, { type: 'window', wall: 'top', pos: 100, width: 120 } ],
+      items: [ ['singlebed', 20, 20], ['kidsdesk', 190, 25], ['bookshelf', 230, 110] ] }
+  ];
+  function clampNum(v, min, max, fallback) {
+    v = +v; if (!isFinite(v)) v = fallback;
+    return Math.min(max, Math.max(min, v));
+  }
+  var planSeq = 0;
+  function createPlanItem(catalogId, x, y, overrides) {
+    var f = furnitureById(catalogId) || FURNITURE_LIBRARY[0];
+    var item = { id: 'item-' + (++planSeq) + '-' + catalogId, catalogId: f.id, category: f.category,
+      x: Math.round(clampNum(x, -200, 1200, 20)), y: Math.round(clampNum(y, -200, 1200, 20)),
+      w: f.w, d: f.d, h: f.h, rotation: 0 };
+    if (overrides) Object.keys(overrides).forEach(function (k) { item[k] = overrides[k]; });
+    item.w = Math.round(clampNum(item.w, 20, 500, f.w));
+    item.d = Math.round(clampNum(item.d, 20, 500, f.d));
+    item.h = Math.round(clampNum(item.h, 0, 300, f.h));
+    item.rotation = ((Math.round((item.rotation || 0) / 90) % 4) + 4) % 4 * 90;
+    return item;
+  }
+  function defaultPlan(presetId) {
+    var preset = PLAN_PRESETS[0];
+    PLAN_PRESETS.forEach(function (p) { if (p.id === presetId) preset = p; });
+    return {
+      preset: preset.id, roomW: preset.roomW, roomD: preset.roomD,
+      openings: preset.openings.map(function (o, i) {
+        return { id: 'opening-' + preset.id + '-' + i, type: o.type, wall: o.wall, pos: o.pos, width: o.width };
+      }),
+      items: preset.items.map(function (spec) {
+        var item = createPlanItem(spec[0], spec[1], spec[2]);
+        if (spec[3]) { var tmp = item.w; item.w = item.d; item.d = tmp; item.rotation = spec[3]; }
+        return item;
+      })
+    };
+  }
+  function normalizePlan(plan) {
+    if (!plan || typeof plan !== 'object') return defaultPlan('studio');
+    var out = {
+      preset: typeof plan.preset === 'string' ? plan.preset : 'custom',
+      roomW: Math.round(clampNum(plan.roomW, 180, 900, 420)),
+      roomD: Math.round(clampNum(plan.roomD, 180, 900, 320)),
+      openings: [], items: []
+    };
+    (Array.isArray(plan.openings) ? plan.openings : []).slice(0, 12).forEach(function (o, i) {
+      if (!o || (o.type !== 'door' && o.type !== 'window')) return;
+      var wall = ['top', 'bottom', 'left', 'right'].indexOf(o.wall) > -1 ? o.wall : 'bottom';
+      var wallLen = (wall === 'top' || wall === 'bottom') ? out.roomW : out.roomD;
+      out.openings.push({ id: String(o.id || ('opening-' + i)), type: o.type, wall: wall,
+        width: Math.round(clampNum(o.width, 40, 300, o.type === 'door' ? 85 : 120)),
+        pos: Math.round(clampNum(o.pos, 0, Math.max(0, wallLen - 40), 30)) });
+    });
+    (Array.isArray(plan.items) ? plan.items : []).slice(0, 80).forEach(function (it) {
+      if (!it || !furnitureById(it.catalogId)) return;
+      out.items.push(createPlanItem(it.catalogId, it.x, it.y,
+        { id: String(it.id || ('item-' + out.items.length)), w: it.w, d: it.d, h: it.h, rotation: it.rotation }));
+    });
+    return out;
+  }
+  function cmToFeet(cm) { return +(cm / 30.48).toFixed(2); }
+  function areaConversions(roomW, roomD) {
+    var cm2 = roomW * roomD;
+    return { cm2: cm2, m2: +(cm2 / 10000).toFixed(2), sqft: Math.round(cm2 / 929.0304) };
+  }
+  function rectOverlap(a, b) {
+    var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    var d = Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
+    return (w > 0 && d > 0) ? w * d : 0;
+  }
+  function doorZone(plan, opening) {
+    var depth = Math.min(opening.width, 90);
+    if (opening.wall === 'bottom') return { x: opening.pos, y: plan.roomD - depth, w: opening.width, d: depth };
+    if (opening.wall === 'top') return { x: opening.pos, y: 0, w: opening.width, d: depth };
+    if (opening.wall === 'left') return { x: 0, y: opening.pos, w: depth, d: opening.width };
+    return { x: plan.roomW - depth, y: opening.pos, w: depth, d: opening.width };
+  }
+  function planMetrics(rawPlan) {
+    var plan = normalizePlan(rawPlan);
+    var conv = areaConversions(plan.roomW, plan.roomD);
+    var footprint = plan.items.reduce(function (sum, it) { return sum + it.w * it.d; }, 0);
+    var overlaps = [], outOfBounds = [], tightGaps = [], blockedDoors = [];
+    plan.items.forEach(function (it) {
+      if (it.x < 0 || it.y < 0 || it.x + it.w > plan.roomW || it.y + it.d > plan.roomD) outOfBounds.push(it.id);
+      /* A 35–89cm slot is too narrow to use as a walkway (90cm planning guide). */
+      [['left', it.x], ['top', it.y], ['right', plan.roomW - it.x - it.w], ['bottom', plan.roomD - it.y - it.d]]
+        .forEach(function (g) {
+          if (g[1] >= 35 && g[1] < 90) tightGaps.push({ kind: 'wall', a: it.id, b: g[0], gap: Math.round(g[1]) });
+        });
+    });
+    for (var i = 0; i < plan.items.length; i++) for (var j = i + 1; j < plan.items.length; j++) {
+      var a = plan.items[i], b = plan.items[j], area = rectOverlap(a, b);
+      if (area > 0) overlaps.push({ a: a.id, b: b.id, areaCm2: area });
+      var xGap = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w));
+      var yOverlap = Math.min(a.y + a.d, b.y + b.d) - Math.max(a.y, b.y);
+      var yGap = Math.max(b.y - (a.y + a.d), a.y - (b.y + b.d));
+      var xOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      if (yOverlap > 20 && xGap >= 35 && xGap < 90) tightGaps.push({ kind: 'pair', a: a.id, b: b.id, gap: Math.round(xGap) });
+      if (xOverlap > 20 && yGap >= 35 && yGap < 90) tightGaps.push({ kind: 'pair', a: a.id, b: b.id, gap: Math.round(yGap) });
+    }
+    plan.openings.filter(function (o) { return o.type === 'door'; }).forEach(function (o) {
+      var zone = doorZone(plan, o);
+      var blockers = plan.items.filter(function (it) { return rectOverlap(it, zone) > 0; })
+        .map(function (it) { return it.id; });
+      if (blockers.length) blockedDoors.push({ opening: o.id, items: blockers });
+    });
+    var turning = false;
+    if (plan.roomW >= 150 && plan.roomD >= 150) {
+      outer: for (var tx = 0; tx + 150 <= plan.roomW; tx += 10) {
+        for (var ty = 0; ty + 150 <= plan.roomD; ty += 10) {
+          var sq = { x: tx, y: ty, w: 150, d: 150 };
+          if (!plan.items.some(function (it) { return rectOverlap(it, sq) > 0; })) { turning = true; break outer; }
+        }
+      }
+    }
+    return {
+      roomAreaCm2: conv.cm2, roomAreaM2: conv.m2, roomAreaSqft: conv.sqft,
+      footprintCm2: footprint,
+      footprintPercent: Math.round(footprint / conv.cm2 * 1000) / 10,
+      freeAreaM2: Math.max(0, Math.round((conv.cm2 - footprint) / 100) / 100),
+      overlaps: overlaps, outOfBounds: outOfBounds, tightGaps: tightGaps,
+      blockedDoors: blockedDoors, wheelchairTurningSpace: turning
+    };
+  }
+  var PLAN_TEXT = {
+    hant: { room: '房間', area: '約', sqft: '呎', door: '門', window: '窗', wall: { top: '上牆', bottom: '下牆', left: '左牆', right: '右牆' },
+      furniture: '傢俬（左上角 x,y；闊×深×高 cm）', occupied: '傢俬佔地', free: '剩餘活動空間', turningYes: '平面上搵到 150×150cm 迴轉位（只作規劃參考）',
+      turningNo: '平面上搵唔到完整 150×150cm 迴轉位', note: '平面草圖只作規劃參考，唔係建築圖；施工／購買前逐件量尺。' },
+    hans: { room: '房间', area: '约', sqft: '呎', door: '门', window: '窗', wall: { top: '上墙', bottom: '下墙', left: '左墙', right: '右墙' },
+      furniture: '家具（左上角 x,y；阔×深×高 cm）', occupied: '家具占地', free: '剩余活动空间', turningYes: '平面上找到 150×150cm 回转位（只作规划参考）',
+      turningNo: '平面上找不到完整 150×150cm 回转位', note: '平面草图只作规划参考，不是建筑图；施工／购买前逐件量尺。' },
+    en: { room: 'Room', area: 'about', sqft: 'sq ft', door: 'door', window: 'window', wall: { top: 'top wall', bottom: 'bottom wall', left: 'left wall', right: 'right wall' },
+      furniture: 'Furniture (top-left x,y; W×D×H cm)', occupied: 'Furniture footprint', free: 'Remaining activity space', turningYes: 'A 150×150cm turning space fits on the plan (planning reference only)',
+      turningNo: 'No clear 150×150cm turning space on the plan', note: 'Floor sketch is a planning reference, not an architectural drawing; measure everything before works or purchases.' }
+  };
+  function planSummary(rawPlan, lang) {
+    var plan = normalizePlan(rawPlan);
+    var L = PLAN_TEXT[lang] || PLAN_TEXT.hant;
+    var m = planMetrics(plan);
+    var lines = [];
+    lines.push(L.room + ' ' + plan.roomW + '×' + plan.roomD + 'cm (' + L.area + ' ' + m.roomAreaSqft + ' ' + L.sqft + ' / ' + m.roomAreaM2 + 'm²)');
+    if (plan.openings.length) lines.push(plan.openings.map(function (o) {
+      return (o.type === 'door' ? L.door : L.window) + ' @ ' + L.wall[o.wall] + ' ' + o.pos + 'cm, ' + o.width + 'cm';
+    }).join('; '));
+    if (plan.items.length) {
+      lines.push(L.furniture + ': ' + plan.items.map(function (it) {
+        var f = furnitureById(it.catalogId);
+        return (f.name[lang] || f.name.hant) + ' (' + it.x + ',' + it.y + '; ' + it.w + '×' + it.d + '×' + it.h + ')';
+      }).join('; '));
+    }
+    lines.push(L.occupied + ' ' + m.footprintPercent + '%; ' + L.free + ' ' + m.freeAreaM2 + 'm²; ' +
+      (m.wheelchairTurningSpace ? L.turningYes : L.turningNo) + '.');
+    lines.push(L.note);
+    return lines.join('\n');
+  }
+  function withMaskInstruction(prompt, lang) {
+    var p = prompt || '';
+    if (/masked area|遮罩標示位置|遮罩标示位置/.test(p)) return p;
+    var extra = lang === 'en'
+      ? ' Edit only the masked area indicated by the user; keep every unmasked part of the photo unchanged.'
+      : (lang === 'hans'
+        ? '只改遮罩标示位置，保留其他位置不变。'
+        : '只改遮罩標示位置，保留其他位置不變。');
+    return p + extra;
+  }
+  function migrateProject(project) {
+    var p = {};
+    try { p = JSON.parse(JSON.stringify(project || {})); } catch (e) { p = Object.assign({}, project || {}); }
+    var roomPreset = { whole: 'studio', living: 'livingdining', livingdining: 'livingdining',
+      bedroom: 'bedroom', kidsroom: 'studykids', study: 'studykids' };
+    p.plan = normalizePlan(p.plan || defaultPlan(roomPreset[(p.answers || {}).room] || 'studio'));
+    if (!p.mask || typeof p.mask !== 'object') p.mask = { dataUrl: '', width: 0, height: 0, hasMask: false };
+    p.mask = { dataUrl: typeof p.mask.dataUrl === 'string' ? p.mask.dataUrl : '',
+      width: +p.mask.width || 0, height: +p.mask.height || 0, hasMask: !!p.mask.hasMask && !!p.mask.dataUrl };
+    if (!Array.isArray(p.pins)) p.pins = [];
+    if (!Array.isArray(p.results)) p.results = [];
+    return p;
+  }
+
   function styleById(id) { for (var i = 0; i < STYLES.length; i++) if (STYLES[i].id === id) return STYLES[i]; return STYLES[0]; }
 
   /* Build EN + ZH prompts from questionnaire answers. */
@@ -75,6 +299,14 @@
     if (a.remove) { en.push('Remove these items: ' + a.remove + '.'); zh.push('移除物品：' + a.remove + '。'); }
     if (a.colours) { en.push('Preferred colours / materials: ' + a.colours + '.'); zh.push('偏好顏色／物料：' + a.colours + '。'); }
     if (a.notes) { en.push('Extra wishes: ' + a.notes); zh.push('其他要求：' + a.notes); }
+    if (a.plan) {
+      en.push('Follow this measured 2D floor-plan sketch as closely as the photo allows: ' + planSummary(a.plan, 'en').replace(/\n/g, ' '));
+      zh.push('盡量跟呢個量尺 2D 平面草圖：' + planSummary(a.plan, 'hant').replace(/\n/g, ' '));
+    }
+    if (a.mask) {
+      en.push('Edit only the masked area indicated by the user; keep every unmasked part of the photo unchanged.');
+      zh.push('只改遮罩標示位置，保留其他位置不變。');
+    }
     en.push('Photorealistic interior photography, natural daylight, tidy and lived-in but uncluttered, no people, no text, no watermark.');
     zh.push('寫實室內攝影感、自然日光、整潔有生活感但唔雜亂、無人物、無文字、無水印。');
     return { en: en.join(' '), zh: zh.join('') };
@@ -89,9 +321,9 @@
 
   /* Design brief / shopping / works lists from answers. lang: 'hant'|'hans'|'en' — text tables below. */
   var BRIEF = {
-    hant: { title: '設計 brief', room: '空間', housing: '房屋類型', area: '實用面積', sqft: '呎', style: '風格方向', needs: '必須需要', keep: '保留清單', remove: '移除清單', budget: '預算水平', tenure: '住屋狀況', rent: '租住（免鑽牆）', own: '自置', colours: '顏色／物料偏好', notes: '其他要求', palette: '建議色板', shop: '購物清單（按優先次序）', works: '施工／動手清單', safety: '安全與核實', safetyBody: 'AI 效果圖只作概念參考，唔保證尺寸、結構或裝修合規。買家具前逐件量尺（門闊、升降機、走廊轉角），涉及水電、結構、煤氣、窗框同消防嘅工程要搵合資格專業人士核實，並遵守大廈公契同法例。' },
-    hans: { title: '设计 brief', room: '空间', housing: '房屋类型', area: '实用面积', sqft: '呎', style: '风格方向', needs: '必须需要', keep: '保留清单', remove: '移除清单', budget: '预算水平', tenure: '住屋状况', rent: '租住（免钻墙）', own: '自置', colours: '颜色／物料偏好', notes: '其他要求', palette: '建议色板', shop: '购物清单（按优先次序）', works: '施工／动手清单', safety: '安全与核实', safetyBody: 'AI 效果图只作概念参考，不保证尺寸、结构或装修合规。买家具前逐件量尺（门阔、升降机、走廊转角），涉及水电、结构、煤气、窗框和消防的工程要找合资格专业人士核实，并遵守大厦公契和法例。' },
-    en: { title: 'Design brief', room: 'Space', housing: 'Housing type', area: 'Usable area', sqft: 'sq ft', style: 'Style direction', needs: 'Must-haves', keep: 'Keep list', remove: 'Remove list', budget: 'Budget level', tenure: 'Tenure', rent: 'Renting (no drilling)', own: 'Owner-occupied', colours: 'Colour / material preference', notes: 'Other wishes', palette: 'Suggested palette', shop: 'Shopping list (priority order)', works: 'Works / DIY checklist', safety: 'Safety & verification', safetyBody: 'AI images are concepts only and do not guarantee dimensions, structure or renovation compliance. Measure every item before buying (door width, lift, corridor turns). Electrical, structural, gas, window-frame and fire-safety work must be checked by qualified professionals and comply with the deed of mutual covenant and the law.' }
+    hant: { title: '設計 brief', room: '空間', housing: '房屋類型', area: '實用面積', sqft: '呎', style: '風格方向', needs: '必須需要', keep: '保留清單', remove: '移除清單', budget: '預算水平', tenure: '住屋狀況', rent: '租住（免鑽牆）', own: '自置', colours: '顏色／物料偏好', notes: '其他要求', palette: '建議色板', plan: '2D 平面草圖摘要', shop: '購物清單（按優先次序）', comparePrices: '自行格價，購買前量度門口／電梯／走廊', works: '施工／動手清單', safety: '安全與核實', safetyBody: 'AI 效果圖只作概念參考，唔保證尺寸、結構或裝修合規。買家具前逐件量尺（門闊、升降機、走廊轉角），涉及水電、結構、煤氣、窗框同消防嘅工程要搵合資格專業人士核實，並遵守大廈公契同法例。' },
+    hans: { title: '设计 brief', room: '空间', housing: '房屋类型', area: '实用面积', sqft: '呎', style: '风格方向', needs: '必须需要', keep: '保留清单', remove: '移除清单', budget: '预算水平', tenure: '住屋状况', rent: '租住（免钻墙）', own: '自置', colours: '颜色／物料偏好', notes: '其他要求', palette: '建议色板', plan: '2D 平面草图摘要', shop: '购物清单（按优先次序）', comparePrices: '自行格价，购买前量度门口／电梯／走廊', works: '施工／动手清单', safety: '安全与核实', safetyBody: 'AI 效果图只作概念参考，不保证尺寸、结构或装修合规。买家具前逐件量尺（门阔、升降机、走廊转角），涉及水电、结构、煤气、窗框和消防的工程要找合资格专业人士核实，并遵守大厦公契和法例。' },
+    en: { title: 'Design brief', room: 'Space', housing: 'Housing type', area: 'Usable area', sqft: 'sq ft', style: 'Style direction', needs: 'Must-haves', keep: 'Keep list', remove: 'Remove list', budget: 'Budget level', tenure: 'Tenure', rent: 'Renting (no drilling)', own: 'Owner-occupied', colours: 'Colour / material preference', notes: 'Other wishes', palette: 'Suggested palette', plan: '2D floor-plan summary', shop: 'Shopping list (priority order)', comparePrices: 'compare prices yourself; measure door / lift / corridor before buying', works: 'Works / DIY checklist', safety: 'Safety & verification', safetyBody: 'AI images are concepts only and do not guarantee dimensions, structure or renovation compliance. Measure every item before buying (door width, lift, corridor turns). Electrical, structural, gas, window-frame and fire-safety work must be checked by qualified professionals and comply with the deed of mutual covenant and the law.' }
   };
 
   var SHOP = {
@@ -129,9 +361,18 @@
     lines.push('- ' + L.tenure + '：' + (a.tenure === 'rent' ? L.rent : L.own));
     if (a.colours) lines.push('- ' + L.colours + '：' + a.colours);
     if (a.notes) lines.push('- ' + L.notes + '：' + a.notes);
+    if (a.plan) {
+      lines.push('');
+      lines.push('## ' + L.plan);
+      planSummary(a.plan, lang).split('\n').forEach(function (line) { lines.push('- ' + line); });
+    }
     lines.push('');
     lines.push('## ' + L.shop);
     (a.needs || []).forEach(function (n) { if (SHOP[n]) lines.push('- [ ] ' + (SHOP[n][lang] || SHOP[n].hant)); });
+    if (a.plan) normalizePlan(a.plan).items.forEach(function (it) {
+      var f = furnitureById(it.catalogId);
+      lines.push('- [ ] ' + (f.name[lang] || f.name.hant) + ' ' + it.w + '×' + it.d + '×' + it.h + 'cm — ' + L.comparePrices);
+    });
     lines.push('');
     lines.push('## ' + L.works);
     (WORKS[lang] || WORKS.hant).forEach(function (w) { lines.push('- [ ] ' + w); });
@@ -225,6 +466,11 @@
     styleById: styleById, buildPrompt: buildPrompt, buildRefinePrompt: buildRefinePrompt,
     buildBrief: buildBrief, sanitiseForExport: sanitiseForExport,
     classifyError: classifyError, estimateCost: estimateCost, COST: COST,
-    extractPalette: extractPalette, maskKey: maskKey, guessProvider: guessProvider
+    extractPalette: extractPalette, maskKey: maskKey, guessProvider: guessProvider,
+    FURNITURE_LIBRARY: FURNITURE_LIBRARY, FURNITURE_CATEGORIES: FURNITURE_CATEGORIES,
+    PLAN_PRESETS: PLAN_PRESETS, furnitureById: furnitureById, createPlanItem: createPlanItem,
+    defaultPlan: defaultPlan, normalizePlan: normalizePlan, cmToFeet: cmToFeet,
+    areaConversions: areaConversions, rectOverlap: rectOverlap, planMetrics: planMetrics,
+    planSummary: planSummary, withMaskInstruction: withMaskInstruction, migrateProject: migrateProject
   };
 });

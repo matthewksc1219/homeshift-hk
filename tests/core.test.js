@@ -99,3 +99,99 @@ test('every style/need/housing/room has i18n label', () => {
     assert.ok(I18N.T['freeNote_' + p] && I18N.T['guide_' + p], p);
   }
 });
+
+test('v1.1 unit conversions and plan presets', () => {
+  assert.strictEqual(Core.cmToFeet(304.8), 10);
+  assert.deepStrictEqual(Core.areaConversions(420, 320), { cm2: 134400, m2: 13.44, sqft: 145 });
+  assert.strictEqual(Core.PLAN_PRESETS.length, 4);
+  for (const preset of Core.PLAN_PRESETS) {
+    const plan = Core.defaultPlan(preset.id);
+    assert.ok(plan.items.length >= 3, preset.id);
+    assert.ok(plan.openings.some(o => o.type === 'door'), preset.id + ' door');
+    assert.ok(plan.openings.some(o => o.type === 'window'), preset.id + ' window');
+    assert.deepStrictEqual(Core.planMetrics(plan).overlaps, [], preset.id + ' starter overlap');
+    assert.deepStrictEqual(Core.planMetrics(plan).outOfBounds, [], preset.id + ' starter bounds');
+  }
+});
+
+test('v1.1 furniture library completeness', () => {
+  assert.ok(Core.FURNITURE_LIBRARY.length >= 14);
+  const ids = new Set();
+  for (const f of Core.FURNITURE_LIBRARY) {
+    assert.ok(!ids.has(f.id), 'duplicate ' + f.id); ids.add(f.id);
+    assert.ok(Core.FURNITURE_CATEGORIES.includes(f.category), f.id);
+    assert.ok(f.w > 0 && f.d > 0 && f.h > 0, f.id + ' dims');
+    for (const lang of ['hant', 'hans', 'en']) {
+      assert.ok(f.name[lang].trim(), f.id + ' name ' + lang);
+      assert.ok(f.note[lang].trim(), f.id + ' note ' + lang);
+    }
+  }
+  for (const id of ['sofa2','sofa3','singlebed','doublebed','bunkbed','wardrobe','shoecabinet',
+    'tvcabinet','diningtable','desk','officechair','coffeetable','storagecabinet','washer','fridge','cot']) {
+    assert.ok(Core.furnitureById(id), id);
+  }
+});
+
+test('v1.1 plan metrics: overlap, bounds, footprint, blocked door, turning', () => {
+  const plan = { preset: 'custom', roomW: 400, roomD: 300,
+    openings: [{ id: 'd1', type: 'door', wall: 'bottom', pos: 20, width: 90 }],
+    items: [
+      Core.createPlanItem('sofa2', 0, 0, { id: 'a' }),
+      Core.createPlanItem('coffeetable', 50, 30, { id: 'b' }),
+      Core.createPlanItem('wardrobe', 350, 220, { id: 'c' })
+    ] };
+  const m = Core.planMetrics(plan);
+  assert.strictEqual(m.overlaps.length, 1);
+  assert.ok(m.outOfBounds.includes('c'));
+  assert.ok(m.blockedDoors.some(d => d.opening === 'd1' && d.items.includes('c')) === false);
+  assert.ok(m.footprintPercent > 0 && m.freeAreaM2 < m.roomAreaM2);
+  const empty = Core.planMetrics({ roomW: 400, roomD: 300, openings: [], items: [] });
+  assert.strictEqual(empty.wheelchairTurningSpace, true);
+  assert.strictEqual(empty.footprintPercent, 0);
+  const blocked = Core.planMetrics({ roomW: 300, roomD: 300,
+    openings: [{ id: 'd', type: 'door', wall: 'bottom', pos: 20, width: 90 }],
+    items: [Core.createPlanItem('shoecabinet', 25, 240, { id: 'shoe' })] });
+  assert.strictEqual(blocked.blockedDoors.length, 1);
+});
+
+test('v1.1 plan summary feeds prompt and brief in both languages', () => {
+  const plan = Core.defaultPlan('bedroom');
+  const summaryEn = Core.planSummary(plan, 'en');
+  assert.match(summaryEn, /340×300cm/);
+  assert.match(summaryEn, /Double bed/);
+  assert.match(summaryEn, /not an architectural drawing/);
+  const p = Core.buildPrompt({ housing: 'public', room: 'bedroom', style: 'muji', plan, mask: true });
+  assert.match(p.en, /2D floor-plan sketch/);
+  assert.match(p.en, /masked area/);
+  assert.match(p.zh, /平面草圖/);
+  assert.match(p.zh, /遮罩標示位置/);
+  const brief = Core.buildBrief({ housing: 'public', room: 'bedroom', style: 'muji', needs: [], plan }, 'hant');
+  assert.match(brief, /2D 平面草圖摘要/);
+  assert.match(brief, /雙人床（4呎半） 140×190×45cm/);
+  assert.match(brief, /自行格價/);
+  assert.ok(!/HK\$|US\$/.test(brief.split('購物清單')[1].split('施工')[0]), 'no invented prices');
+});
+
+test('v1.1 project migration keeps v1.0 projects working', () => {
+  const old = { app: 'homeshift-hk', version: '1.0.0', name: 'old',
+    answers: { room: 'bedroom' }, pins: [{ x: 1, y: 2, note: 'x' }], results: [] };
+  const migrated = Core.migrateProject(old);
+  assert.strictEqual(migrated.plan.preset, 'bedroom');
+  assert.ok(migrated.plan.items.length > 0);
+  assert.deepStrictEqual(migrated.mask, { dataUrl: '', width: 0, height: 0, hasMask: false });
+  assert.strictEqual(old.plan, undefined, 'migration must not mutate the imported object');
+  const roundTrip = Core.migrateProject(JSON.parse(JSON.stringify(
+    Object.assign({}, migrated, { mask: { dataUrl: 'data:image/png;base64,AAA', width: 10, height: 10, hasMask: true } }))));
+  assert.strictEqual(roundTrip.mask.hasMask, true);
+  assert.strictEqual(roundTrip.plan.roomW, migrated.plan.roomW);
+  const clean = Core.sanitiseForExport(Object.assign({}, migrated, { apiKey: 'secret' }));
+  assert.ok(clean.plan && !JSON.stringify(clean).includes('secret'));
+});
+
+test('v1.1 mask instruction is idempotent and trilingual', () => {
+  const once = Core.withMaskInstruction('Edit this room.', 'en');
+  assert.match(once, /masked area/);
+  assert.strictEqual(Core.withMaskInstruction(once, 'en'), once);
+  assert.match(Core.withMaskInstruction('改呢間房。', 'hant'), /只改遮罩標示位置/);
+  assert.match(Core.withMaskInstruction('改这间房。', 'hans'), /只改遮罩标示位置/);
+});

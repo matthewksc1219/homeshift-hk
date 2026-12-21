@@ -135,3 +135,26 @@ test('testConnection endpoints per provider', async () => {
     assert.ok(!f.calls[0].url.includes('TESTKEY'), p + ' key not in URL');
   }
 });
+
+test('v1.1 openai mask multipart uses mask file field', () => {
+  const mask = 'data:image/png;base64,iVBORw0KGgo=';
+  const built = Ad.buildOpenAI(slot('openai'), Object.assign({}, req, { maskDataUrl: mask }));
+  const maskPart = built.options.body.get('mask');
+  assert.ok(maskPart, 'mask part present');
+  assert.strictEqual(maskPart.type, 'image/png');
+  assert.ok(built.options.body.get('image'));
+  const noMask = Ad.buildOpenAI(slot('openai'), req);
+  assert.strictEqual(noMask.options.body.get('mask'), null);
+  assert.strictEqual(Ad.PROVIDERS.openai.maskSupport, 'native');
+  assert.strictEqual(Ad.PROVIDERS.gemini.maskSupport, 'prompt-only');
+});
+
+test('v1.1 proxy contract carries mask_data_url', () => {
+  const mask = 'data:image/png;base64,iVBORw0KGgo=';
+  const built = Ad.buildProxy(slot('proxy', { endpoint: 'https://proxy.example/gen' }),
+    Object.assign({}, req, { maskDataUrl: mask }));
+  assert.strictEqual(JSON.parse(built.options.body).mask_data_url, mask);
+  const noMask = Ad.buildProxy(slot('proxy', { endpoint: 'https://proxy.example/gen' }), req);
+  assert.strictEqual(JSON.parse(noMask.options.body).mask_data_url, null);
+  assert.strictEqual(Ad.PROVIDERS.proxy.maskSupport, 'proxy');
+});
