@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>居變通 HomeShift HK — AI 室內設計（BYOK）</title>
+<meta name="description" content="一張相改造香港細單位：無 Key 用本機規劃，加入自己嘅 AI Key 出概念圖。冇廣告、免費、開源。">
+<meta name="theme-color" content="#0E4F45">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skipToContent">跳去主要內容</a>
+<header class="top">
+  <div class="wrap topbar">
+    <a class="logo" href="#top" aria-label="HomeShift HK">
+      <img src="icons/icon.svg" alt="" width="40" height="40">
+      <span><span class="name" data-i18n="appName">居變通</span>
+      <span class="sub">HomeShift HK · <span data-i18n="workName">香港細單位 AI 室內設計</span></span></span>
+    </a>
+    <span class="spacer"></span>
+    <div class="seg" role="group" aria-label="mode">
+      <button type="button" id="modeGeneralBtn" aria-pressed="true" data-i18n="modeGeneral">一般模式</button>
+      <button type="button" id="modeAdvancedBtn" aria-pressed="false" data-i18n="modeAdvanced">進階模式</button>
+    </div>
+    <label class="sr" for="langSelect" data-i18n="language" style="margin:0">語言</label>
+    <select id="langSelect" style="width:auto">
+      <option value="zh-Hant">繁體中文</option>
+      <option value="zh-Hans">简体中文</option>
+      <option value="en">English</option>
+    </select>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <div class="hero" id="top">
+    <div class="hero-grid">
+      <div>
+        <h1 data-i18n="tagline">一張相，睇見香港細單位嘅另一種可能</h1>
+        <p class="lead" data-i18n="heroSub"></p>
+        <div class="cta-row">
+          <a class="btn accent" href="#step1" data-i18n="startNow">開始改造</a>
+          <button type="button" class="btn" id="readAloudBtn" data-i18n="readAloud">朗讀主要說明</button>
+        </div>
+        <div class="badges">
+          <span class="badge" data-i18n="freeForever">冇廣告、免費、任何人可用（MIT 開源）</span>
+          <span class="badge">BYOK</span>
+          <span class="badge" data-i18n="privacyNote" style="display:none"></span>
+        </div>
+        <details>
+          <summary data-i18n="settings">顯示設定</summary>
+          <label for="fontSelect" data-i18n="fontSize">字體大小</label>
+          <select id="fontSelect" style="max-width:320px">
+            <option value="normal" data-i18n="fontNormal">標準</option>
+            <option value="large" data-i18n="fontLarge">大</option>
+            <option value="xl" data-i18n="fontXL">特大</option>
+          </select>
+          <label class="check"><input type="checkbox" id="contrastToggle"><span data-i18n="highContrast">高對比</span></label>
+          <label class="check"><input type="checkbox" id="motionToggle"><span data-i18n="reduceMotion">減少動畫</span></label>
+        </details>
+      </div>
+      <div>
+        <div class="compare" id="heroCompare">
+          <img src="assets/demo-room-before.svg" alt="" width="800" height="600">
+          <div class="after-wrap" id="heroAfter" style="clip-path:inset(0 0 0 50%)">
+            <img src="assets/demo-room-after.svg" alt="" width="800" height="600">
+          </div>
+          <span class="tag before" data-i18n="before">改造前</span>
+          <span class="tag after" data-i18n="after">改造後</span>
+          <input type="range" id="heroSlider" min="0" max="100" value="50" data-i18n-aria="compareSlider" aria-label="前後對照滑桿">
+        </div>
+        <p class="caption" data-i18n="demoLabel">本機示範圖（原創插畫，唔係 AI 成果）</p>
+      </div>
+    </div>
+    <nav class="steps" aria-label="steps">
+      <a href="#step1" data-i18n="step1">1 上載相片</a>
+      <a href="#step2" data-i18n="step2">2 揀需要／風格</a>
+      <a href="#step3" data-i18n="step3">3 生成／微調</a>
+    </nav>
+  </div>
+
+  <!-- STEP 1 -->
+  <section class="panel" id="step1" aria-labelledby="step1h">
+    <h2 id="step1h" data-i18n="step1Title">上載你嘅空間相</h2>
+    <p class="hint" data-i18n="step1Hint"></p>
+    <div class="drop" id="dropZone">
+      <p style="font-weight:700;font-size:1.1rem;margin:.2rem 0" data-i18n="dropHere">將相片拖到呢度，或者撳下面按鈕</p>
+      <p class="hint" data-i18n="pasteHint"></p>
+      <div class="row">
+        <button type="button" class="btn primary" id="chooseBtn" data-i18n="choosePhoto">揀相片</button>
+        <button type="button" class="btn" id="cameraBtn" data-i18n="takePhoto">影相</button>
+        <button type="button" class="btn" id="demoBtn" data-i18n="useDemo">用示範房間試吓</button>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+    </div>
+    <p class="hint" id="noPhotoHint" data-i18n="noPhotoYet"></p>
+    <div id="photoArea" hidden>
+      <div class="photo-stage" id="photoStage">
+        <img id="photoImg" alt="" data-i18n-alt="photoAlt">
+        <div id="pinLayer"></div>
+      </div>
+      <h3 data-i18n="photoTools">相片工具（本機處理）</h3>
+      <div class="tools">
+        <button type="button" class="btn small" id="rotateBtn" data-i18n="rotate">旋轉 90°</button>
+        <button type="button" class="btn small" data-crop="1" data-i18n="cropSquare">裁切 1:1</button>
+        <button type="button" class="btn small" data-crop="1.333" data-i18n="crop43">裁切 4:3</button>
+        <button type="button" class="btn small" data-crop="1.778" data-i18n="crop169">裁切 16:9</button>
+        <button type="button" class="btn small" id="resetPhotoBtn" data-i18n="resetPhoto">還原原圖</button>
+      </div>
+      <div class="sliders">
+        <div><label for="brightRange" data-i18n="brightness">光暗</label><input type="range" id="brightRange" min="50" max="150" value="100"></div>
+        <div><label for="contrastRange" data-i18n="contrast">對比</label><input type="range" id="contrastRange" min="50" max="150" value="100"></div>
+        <div><label for="satRange" data-i18n="saturation">飽和度</label><input type="range" id="satRange" min="0" max="200" value="100"></div>
+      </div>
+      <button type="button" class="btn small" id="applyAdjustBtn" data-i18n="applyAdjust">套用調整</button>
+      <h3 data-i18n="pinsTitle">標註 pin</h3>
+      <p class="hint" data-i18n="pinsHint"></p>
+      <div id="pinList"></div>
+      <h3 data-i18n="paletteTitle">由相片抽出嘅色板</h3>
+      <p class="hint" data-i18n="paletteHint"></p>
+      <div class="palette" id="paletteBox"></div>
+    </div>
+    <div class="row-btns no-print"><a class="btn primary" href="#step2"><span data-i18n="nextStep">下一步</span> →</a></div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section class="panel" id="step2" aria-labelledby="step2h">
+    <h2 id="step2h" data-i18n="step2Title">話俾我知你嘅需要</h2>
+    <p class="hint" data-i18n="step2Hint"></p>
+    <div class="grid2">
+      <div>
+        <label for="housingSelect" data-i18n="housingType">房屋類型</label>
+        <select id="housingSelect"></select>
+        <label for="roomSelect" data-i18n="roomType">空間</label>
+        <select id="roomSelect"></select>
+        <label for="areaInput" data-i18n="areaSqft">實用面積（呎）</label>
+        <input type="number" id="areaInput" min="50" max="5000" inputmode="numeric">
+        <p class="hint" data-i18n="areaHint"></p>
+      </div>
+      <div>
+        <label for="tenureSelect" data-i18n="tenure">住屋狀況</label>
+        <select id="tenureSelect"></select>
+        <label for="budgetSelect" data-i18n="budget">改造預算</label>
+        <select id="budgetSelect"></select>
+        <label data-i18n="occupants">住戶（可多選）</label>
+        <div class="chips" id="occupantChips"></div>
+      </div>
+    </div>
+    <label data-i18n="needs">最重要嘅需要（可多選）</label>
+    <div class="chips" id="needChips"></div>
+    <label data-i18n="style">設計風格</label>
+    <div class="style-grid" id="styleGrid" role="group"></div>
+    <div class="grid2">
+      <div>
+        <label for="keepInput" data-i18n="keepList">保留清單</label>
+        <input type="text" id="keepInput" data-i18n-ph="keepPlaceholder">
+        <label for="removeInput" data-i18n="removeList">移除清單</label>
+        <input type="text" id="removeInput" data-i18n-ph="removePlaceholder">
+      </div>
+      <div>
+        <label for="coloursInput" data-i18n="colours">偏好顏色／物料</label>
+        <input type="text" id="coloursInput" data-i18n-ph="coloursPlaceholder">
+        <label for="notesInput" data-i18n="extraNotes">其他要求</label>
+        <input type="text" id="notesInput" data-i18n-ph="notesPlaceholder">
+      </div>
+    </div>
+
+    <h3 data-i18n="promptTitle">AI 提示詞（自動產生，可修改）</h3>
+    <label for="promptEn" data-i18n="promptEn">英文提示詞（送去 AI 用呢個）</label>
+    <textarea id="promptEn" rows="5"></textarea>
+    <label for="promptZh" data-i18n="promptZh">中文版（俾你睇明）</label>
+    <textarea id="promptZh" rows="4"></textarea>
+    <div class="row-btns no-print">
+      <button type="button" class="btn small" id="regenPromptBtn" data-i18n="regeneratePrompt">按上面答案重新產生</button>
+      <button type="button" class="btn small" id="copyPromptBtn" data-i18n="copyPrompt">複製提示詞</button>
+    </div>
+
+    <h3 data-i18n="briefTitle">設計 brief＋購物／施工清單</h3>
+    <p class="hint" data-i18n="briefHint"></p>
+    <pre class="brief" id="briefBox" tabindex="0"></pre>
+    <div class="row-btns no-print">
+      <button type="button" class="btn small" id="copyBriefBtn" data-i18n="copyBrief">複製 brief</button>
+      <button type="button" class="btn small" id="printBtn" data-i18n="printBrief">列印／存 PDF</button>
+    </div>
+    <div class="row-btns no-print"><a class="btn primary" href="#step3"><span data-i18n="nextStep">下一步</span> →</a></div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section class="panel" id="step3" aria-labelledby="step3h">
+    <h2 id="step3h" data-i18n="step3Title">生成改造概念圖</h2>
+    <p class="hint" data-i18n="step3Hint"></p>
+    <div class="notice" id="noKeyNotice" data-i18n="noKeyYet"></div>
+    <div class="grid2">
+      <div>
+        <label for="activeSlotSelect" data-i18n="activeSlot">用邊個 Key／供應商</label>
+        <select id="activeSlotSelect"></select>
+      </div>
+      <div>
+        <label for="variantSelect" data-i18n="variants">出幾多個版本</label>
+        <select id="variantSelect">
+          <option value="1">1</option><option value="2">2</option>
+          <option value="3">3</option><option value="4">4</option>
+        </select>
+      </div>
+    </div>
+    <div class="adv-only">
+      <h3 data-i18n="advTitle">進階參數</h3>
+      <div class="grid2">
+        <div>
+          <label for="sizeSelect" data-i18n="size">輸出尺寸</label>
+          <select id="sizeSelect">
+            <option value="" data-i18n="sizeAuto">自動（跟原圖）</option>
+            <option value="1024x1024">1024×1024</option>
+            <option value="1536x1024">1536×1024</option>
+            <option value="1024x1536">1024×1536</option>
+          </select>
+          <label for="qualitySelect" data-i18n="quality">質素（OpenAI）</label>
+          <select id="qualitySelect">
+            <option value="auto">auto</option><option value="low">low</option>
+            <option value="medium">medium</option><option value="high">high</option>
+          </select>
+        </div>
+        <div>
+          <label for="aspectSelect" data-i18n="aspect">比例（OpenRouter）</label>
+          <select id="aspectSelect">
+            <option value="">—</option><option>1:1</option><option>4:3</option>
+            <option>3:4</option><option>16:9</option><option>9:16</option>
+          </select>
+          <label for="seedInput" data-i18n="seed">Seed</label>
+          <input type="number" id="seedInput" inputmode="numeric">
+        </div>
+      </div>
+      <p class="hint" data-i18n="fallbackNote"></p>
+    </div>
+    <div class="row-btns">
+      <button type="button" class="btn accent" id="generateBtn" data-i18n="generate">生成概念圖</button>
+    </div>
+    <p class="hint" id="genStatus" role="status" aria-live="polite"></p>
+    <div class="error-box" id="genError" hidden role="alert"></div>
+
+    <h3 data-i18n="refineTitle">文字微調</h3>
+    <p class="hint" data-i18n="refineHint"></p>
+    <div class="chips" id="refineChips"></div>
+    <label for="refineInput" data-i18n="refineTitle">文字微調</label>
+    <input type="text" id="refineInput" data-i18n-ph="refinePlaceholder">
+    <div class="row-btns">
+      <button type="button" class="btn primary" id="refineBtn" data-i18n="refineBtn">微調呢張</button>
+    </div>
+
+    <h3 data-i18n="resultsTitle">結果同歷史</h3>
+    <p class="hint" id="noResultsHint" data-i18n="noResults"></p>
+    <div class="results" id="resultsBox"></div>
+  </section>
+
+  <!-- KEYS -->
+  <section class="panel" id="keys" aria-labelledby="keysh">
+    <h2 id="keysh" data-i18n="keysTitle">AI Key 設定（BYOK）</h2>
+    <p class="hint" data-i18n="keysHint"></p>
+    <div class="notice green" data-i18n="securityTips"></div>
+    <div id="slotsBox"></div>
+    <label for="budgetCapInput" data-i18n="budgetCap">每月預算上限（US$，0＝不限）</label>
+    <input type="number" id="budgetCapInput" min="0" step="1" style="max-width:260px">
+    <p class="hint" id="usageSummary"></p>
+    <div class="row-btns">
+      <button type="button" class="btn danger small" id="clearKeysBtn" data-i18n="clearKeys">清除全部 Key</button>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section class="panel" id="projects" aria-labelledby="projh">
+    <h2 id="projh" data-i18n="projectsTitle">項目（本機儲存）</h2>
+    <label for="projectNameInput" data-i18n="projectName">項目名</label>
+    <input type="text" id="projectNameInput" style="max-width:420px">
+    <div class="row-btns">
+      <button type="button" class="btn primary small" id="saveProjectBtn" data-i18n="saveProject">儲存項目</button>
+      <button type="button" class="btn small" id="exportBtn" data-i18n="exportJson">匯出 JSON（不含 Key）</button>
+      <button type="button" class="btn small" id="importBtn" data-i18n="importJson">匯入 JSON</button>
+      <input type="file" id="importInput" accept="application/json" hidden>
+      <button type="button" class="btn danger small" id="clearAllBtn" data-i18n="clearAll">清除全部本機資料</button>
+    </div>
+    <div id="projectList"></div>
+  </section>
+
+  <footer>
+    <p data-i18n="disclaimer"></p>
+    <p data-i18n="privacyNote"></p>
+    <p><span data-i18n="appName">居變通</span> HomeShift HK · <span data-i18n="workName"></span> ·
+       <span data-i18n="version">版本</span> <span id="versionLabel">1.0.0</span> ·
+       <span data-i18n="freeForever"></span></p>
+  </footer>
+</main>
+
+<dialog id="confirmDialog" aria-labelledby="confirmH">
+  <h2 id="confirmH" data-i18n="confirmTitle">送出前確認</h2>
+  <p data-i18n="confirmBody"></p>
+  <img class="thumb" id="confirmImg" alt="">
+  <p><strong data-i18n="provider">供應商</strong>：<span id="confirmProvider"></span><br>
+     <strong data-i18n="modelId">模型 ID</strong>：<span id="confirmModel"></span><br>
+     <strong data-i18n="estCost">估計費用</strong>：<span id="confirmCost"></span></p>
+  <div class="prompt-preview" id="confirmPrompt" tabindex="0"></div>
+  <div class="row-btns">
+    <button type="button" class="btn accent" id="confirmSendBtn" data-i18n="confirmSend">確認送出</button>
+    <button type="button" class="btn" id="confirmCancelBtn" data-i18n="cancel">取消</button>
+  </div>
+</dialog>
+
+<div class="update-bar" id="updateBar" hidden role="status">
+  <span data-i18n="updateAvailable">有新版本可用。</span>
+  <button type="button" class="btn primary small" id="updateNowBtn" data-i18n="updateNow">立即更新</button>
+  <button type="button" class="btn small" id="updateLaterBtn" data-i18n="updateLater">稍後 7 日</button>
+  <button type="button" class="btn small" id="updateSkipBtn" data-i18n="updateSkip">跳過呢個版本</button>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/adapters.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
